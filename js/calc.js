@@ -6,6 +6,7 @@
   var DEFAULTS = {
     cambio: 5.8,
     cont: 1,
+    cbmCont: 76,
     seguro: 60,
     ii: 16.2,
     ipi: 0,
@@ -232,6 +233,10 @@
 
     var totalSale = sum(tv);
     var totalProfit = sum(lu);
+    var volumeTotal = sum(bases.CBM);
+    var cbmPorContainer = num(p.cbmCont);
+    var containerCount = Math.max(num(p.cont), 1);
+    var capacidade = cbmPorContainer * containerCount;
 
     return {
       p: p,
@@ -241,6 +246,7 @@
       totalQty: totalQty,
       c: c,
       bases: bases,
+      cbmTotal: bases.CBM,
       fob: fob,
       expenseTotals: expenseTotals,
       expenses: ex,
@@ -274,8 +280,13 @@
       rows: rows,
       summary: {
         itens: cnt,
-        volume: sum(bases.CBM),
-        capacidade: 68 * Math.max(num(p.cont), 1),
+        volume: volumeTotal,
+        cbmPorContainer: cbmPorContainer,
+        containers: containerCount,
+        capacidade: capacidade,
+        ocupacao: capacidade > 0 ? volumeTotal / capacidade : 0,
+        excedente: Math.max(volumeTotal - capacidade, 0),
+        containersNecessarios: cbmPorContainer > 0 ? Math.ceil(volumeTotal / cbmPorContainer) : 0,
         custoTotal: sum(bs),
         vendaTotal: hasMargin ? totalSale : 0,
         lucroTotal: hasMargin ? totalProfit : 0,

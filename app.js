@@ -690,6 +690,7 @@
       '<div class="params-grid">' +
         paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
         paramField('cont', 'Contêineres', '', p.cont) +
+        paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
         paramField('seguro', 'Seguro', 'US$', p.seguro) +
         paramField('ii', 'II', '%', p.ii) +
         paramField('ipi', 'IPI', '%', p.ipi) +
@@ -709,6 +710,7 @@
         '</div>' +
       '</div>' +
       '<p class="note">Os custos aparecem sem e com a comissão da DM Comex. O campo <strong>DM Comex no preço de venda</strong> define se o preço parte do custo líquido com ou sem a comissão.</p>' +
+      '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno.</p>' +
     '</section>';
   }
 
@@ -720,6 +722,7 @@
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="fob" value="' + esc(it.fob) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '"></td>' +
+      '<td class="num" data-cbm="' + i + '">—</td>' +
       '<td class="actions-col"><button type="button" class="row-del" data-act="del-item" data-i="' + i + '" title="Remover item" aria-label="Remover item">' + ICON.trash + '</button></td>' +
     '</tr>';
   }
@@ -731,11 +734,22 @@
         '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-item">' + ICON.plus + ' Adicionar item</button></div>' +
       '</div>' +
       '<div class="table-wrap"><table class="min-items">' +
-        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th></th></tr></thead>' +
+        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th>CBM total</th><th></th></tr></thead>' +
         '<tbody id="tbody-items">' + n.payload.itens.map(itemRow).join('') + '</tbody>' +
       '</table></div>' +
       '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
-      '<p class="note">FOB em dólar por unidade. CBM e peso bruto também por unidade — o cálculo multiplica pela quantidade e rateia as despesas.</p>' +
+      '<div class="volume-panel" id="volume-panel">' +
+        '<div class="volume-top">' +
+          '<div>' +
+            '<p class="volume-label">Cubagem total da carga</p>' +
+            '<p class="volume-value"><strong id="volume-total">—</strong><span id="volume-capacity"></span></p>' +
+          '</div>' +
+          '<span class="volume-badge" id="volume-badge">—</span>' +
+        '</div>' +
+        '<div class="volume-track"><span id="volume-fill"></span></div>' +
+        '<p class="volume-note" id="volume-note"></p>' +
+      '</div>' +
+      '<p class="note">FOB em dólar por unidade. CBM e peso bruto também por unidade — o cálculo multiplica pela quantidade e rateia as despesas. A coluna <strong>CBM total</strong> é a cubagem de cada produto.</p>' +
     '</section>';
   }
 
@@ -828,7 +842,6 @@
           '</div>' +
           '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
           '<p class="note" id="dm-note"></p>' +
-          '<p class="warn" id="vol-note" hidden></p>' +
         '</section>' +
 
         '<section class="card section">' +
@@ -948,12 +961,55 @@
       '</div>' +
       '<h1>' + esc(n.titulo) + '</h1>' +
       '<p class="print-sub">' + esc(n.cliente || '') + (n.referencia ? ' · ' + esc(n.referencia) : '') + '</p>' +
+      (r.items.length
+        ? '<p class="print-sub">Cubagem total: ' + Calc.dec(r.summary.volume, 1) + ' m³' +
+          (r.summary.capacidade > 0
+            ? ' · ' + Calc.int(r.summary.containers) + (r.summary.containers === 1 ? ' contêiner' : ' contêineres') + ' de ' + Calc.dec(r.summary.cbmPorContainer, 1) + ' m³'
+            : '') +
+          '</p>'
+        : '') +
       '<table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr></thead>' +
       '<tbody>' + rows +
         '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td><td>' + total + '</td></tr>' +
       '</tbody></table>' +
       '<div class="print-total"><span>Total da proposta</span><strong>' + total + '</strong></div>' +
       '<p class="print-fine">Valores em reais. Proposta estimada, sujeita às condições comerciais e tributárias vigentes na data de emissão.</p>';
+  }
+
+  function paintVolume(s) {
+    var panel = byId('volume-panel');
+    if (!panel) return;
+    var totalEl = byId('volume-total');
+    var capEl = byId('volume-capacity');
+    var badge = byId('volume-badge');
+    var fill = byId('volume-fill');
+    var note = byId('volume-note');
+    var vol = s.volume;
+    var cap = s.capacidade;
+    var pct = cap > 0 ? (vol / cap) * 100 : 0;
+    var over = cap > 0 && vol > cap + 1e-9;
+
+    panel.classList.toggle('is-over', over);
+    if (totalEl) totalEl.textContent = Calc.dec(vol, 1) + ' m³';
+    if (capEl) {
+      capEl.textContent = cap > 0
+        ? 'de ' + Calc.dec(cap, 1) + ' m³ (' + Calc.int(s.containers) + (s.containers === 1 ? ' contêiner' : ' contêineres') + ')'
+        : 'capacidade não informada';
+    }
+    if (badge) badge.textContent = cap > 0 ? Calc.int(pct) + '%' : '—';
+    if (fill) fill.style.width = Math.min(Math.max(pct, 0), 100) + '%';
+
+    if (note) {
+      if (cap <= 0) {
+        note.textContent = 'Informe a cubagem por contêiner nos parâmetros para comparar com a carga.';
+      } else if (over) {
+        note.textContent = 'Excede a capacidade em ' + Calc.dec(vol - cap, 1) + ' m³. Seriam necessários ' +
+          s.containersNecessarios + ' contêineres de ' + Calc.dec(s.cbmPorContainer, 1) + ' m³ (' +
+          Calc.dec(s.containersNecessarios * s.cbmPorContainer, 1) + ' m³ no total).';
+      } else {
+        note.textContent = 'Sobram ' + Calc.dec(cap - vol, 1) + ' m³ · ' + Calc.int(pct) + '% ocupado.';
+      }
+    }
   }
 
   function calcAndPaint() {
@@ -988,6 +1044,14 @@
       if (r.expenseTotals[idx] != null) etCells[i].textContent = Calc.brl(r.expenseTotals[idx]);
     }
 
+    var cbmCells = appEl.querySelectorAll('[data-cbm]');
+    for (var j = 0; j < cbmCells.length; j++) {
+      var ic = Number(cbmCells[j].getAttribute('data-cbm'));
+      if (r.cbmTotal[ic] != null) cbmCells[j].textContent = Calc.dec(r.cbmTotal[ic], 3);
+    }
+
+    paintVolume(s);
+
     var tres = byId('tres');
     if (tres) tres.innerHTML = resultsTable(r);
 
@@ -1005,18 +1069,6 @@
       dmNote.textContent = 'Comissão DM Comex: ' + Calc.dec(Calc.num(n.payload.params.dmpct), 2) +
         '% do custo bruto = ' + Calc.brl(s.dmPercentual) + '; mínimo ' + Calc.brl(s.dmMinimo) +
         '. Vale o maior: ' + Calc.brl(s.dmTotal) + '. Entra só como comissão, sem gerar crédito de imposto.';
-    }
-
-    var vol = byId('vol-note');
-    if (vol) {
-      if (s.volume > s.capacidade) {
-        vol.hidden = false;
-        vol.textContent = 'Atenção: volume total de ' + Calc.dec(s.volume, 1) + ' CBM acima da capacidade aproximada de ' +
-          Calc.int(s.capacidade) + ' CBM para ' + Calc.int(Calc.num(n.payload.params.cont)) + ' contêiner(es). Confirme se a carga cabe.';
-      } else {
-        vol.hidden = true;
-        vol.textContent = '';
-      }
     }
 
     var count = byId('items-count');
