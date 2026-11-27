@@ -901,11 +901,11 @@
         '</section>' +
 
         '<div class="kpis">' +
-          '<div class="kpi kpi--dark"><p>Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
           '<div class="kpi"><p>Total da proforma</p><strong id="kpi-fob">—</strong><span class="kpi-fx" id="kpi-fob-brl">—</span><span id="kpi-fob-hint">FOB em US$</span></div>' +
-          '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
           '<div class="kpi"><p>Tributos de importação</p><strong id="kpi-tributos">—</strong><span>II, IPI, PIS, COFINS e ICMS</span></div>' +
+          '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
           '<div class="kpi"><p>Comissão DM Comex</p><strong id="kpi-comissao">—</strong><span id="kpi-comissao-hint">—</span></div>' +
+          '<div class="kpi kpi--dark"><p>Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
         '</div>' +
 
         paramsSection(n.payload.params) +
