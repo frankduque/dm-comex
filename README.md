@@ -1,6 +1,6 @@
 # DM Comex · Gestão de importação
 
-Aplicação web para cadastrar **negociações de importação**, com **N itens por negociação**, despesas de nacionalização editáveis e cálculo de custo, preço de venda e comissão DM Comex.
+Aplicação web para cadastrar **negociações de importação**, com **N itens por negociação**, despesas de nacionalização editáveis e cálculo do **custo total de aquisição** com comissão DM Comex.
 
 - Site estático (HTML + CSS + JavaScript), sem build e sem dependências de CDN no navegador.
 - Roda em **modo local** (salva no navegador) ou em **modo nuvem** com Supabase (login e negociações compartilhadas).
@@ -69,21 +69,27 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 - **N itens**: adicione, edite ou remova produtos (código, descrição, quantidade, FOB, CBM e peso). A coluna **CBM total** mostra a cubagem de cada produto (CBM unitário × quantidade).
 - **Cubagem**: escolha o **tipo de contêiner** (20' · 33 m³, 40' · 67,7 m³, 40' HC · 76 m³ ou 45' HC · 86 m³) ou **Personalizado**. O painel **Cubagem total da carga** soma os itens e compara com a capacidade (contêineres × cubagem por contêiner), mostrando a ocupação e alertando quando a carga excede. Para carga embalada, o aproveitamento real costuma ser 85–90% do volume interno.
 - **Despesas**: todos os valores são editáveis, inclusive o **frete internacional**. O rateio pode ser por FOB, CBM, PESO ou QTD. Frete e Siscomex são linhas fixas do modelo (não podem ser removidas).
-- **Margem**: informe a margem desejada para calcular preço unitário, total e lucro. Sem margem, os preços ficam em branco.
+- **Margem e preço de venda**: removidos por enquanto. A proposta é de **custo de aquisição**, não de preço de revenda.
+- **Proposta**: custo unitário e total por item, com o resumo de mercadoria/despesas, tributos e comissão. Os créditos tributários (IPI, PIS, COFINS e ICMS) aparecem **apenas como informação** — não são abatidos do custo.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
 - **Exportar/Importar JSON**: backup e migração entre navegadores/contas.
 - **Imprimir / PDF**: gera a proposta comercial limpa, em A4.
 
 ## Modelo de cálculo
 
-O motor em `js/calc.js` é um porte fiel do modelo original (PI MT-A261116):
+O motor em `js/calc.js` calcula o custo de aquisição da importação:
 
 - FOB × câmbio, rateio das despesas por FOB/CBM/PESO/QTD e seguro rateado por FOB;
-- valor aduaneiro = FOB + frete + seguro; II, IPI, PIS, COFINS e ICMS com os créditos tributários;
-- comissão DM Comex = maior valor entre o percentual sobre o custo bruto e o mínimo;
-- custo líquido com/sem comissão, preço pela margem sobre o custo e lucro após impostos sobre a venda.
+- valor aduaneiro = FOB + frete + seguro; II, IPI, PIS, COFINS e ICMS (por dentro) entram no custo;
+- comissão DM Comex = maior valor entre o percentual sobre o custo de aquisição (sem ela) e o mínimo;
+- custo total de aquisição = mercadoria e despesas + tributos + comissão (quando incluída);
+- créditos tributários são informativos e não reduzem o custo — o aproveitamento depende do regime do importador.
 
-A mudança em relação ao modelo original: o frete deixou de ser um parâmetro por contêiner e passou a ser uma **linha editável** da tabela de despesas (valor total em USD/BRL). Os parâmetros **Contêineres** e **Cubagem por contêiner** definem a capacidade usada no painel de cubagem e no alerta de volume — o frete não é mais multiplicado por eles.
+A mudança em relação ao modelo original: o frete deixou de ser um parâmetro por contêiner e passou a ser uma **linha editável** da tabela de despesas (valor total em USD/BRL). Os parâmetros **Contêineres** e **Cubagem por contêiner** definem a capacidade usada no painel de cubagem e no alerta de volume — o frete não é mais multiplicado por eles. Margem e impostos sobre venda foram removidos: o foco é o custo de aquisição.
+
+### Desenvolvimento local
+
+Para abrir a versão local sem passar pelo login do Supabase, use `http://localhost:8080/?local=1`. O parâmetro força o modo local (localStorage) e não acessa a nuvem.
 
 ## Dados
 

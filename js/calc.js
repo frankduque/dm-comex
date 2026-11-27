@@ -1,5 +1,6 @@
 /* DM Comex — motor de cálculo (sem DOM).
-   Porte fiel do modelo "Custo e preço por produto" (PI MT-A261116). */
+   Modelo de custo de aquisição: tributos entram no custo; créditos são
+   apenas informativos e não são abatidos. */
 (function (global) {
   'use strict';
 
@@ -13,8 +14,6 @@
     pis: 2.1,
     cofins: 9.65,
     icms: 0,
-    margem: 0,
-    impv: 3.65,
     dm: 1,
     dmpct: 5,
     dmmin: 15000
@@ -131,6 +130,7 @@
 
     var freight = kindAlloc('frete');
     var siscomex = kindAlloc('siscomex');
+    var otherExpenses = I.map(function (i) { return ex[i] - freight[i]; });
     var fobShare = share('FOB');
     var insurance = fobShare.map(function (s) { return s * num(p.seguro) * c; });
 
@@ -147,56 +147,35 @@
       return icmsPct < 100 ? b / (1 - icmsPct / 100) * icmsPct / 100 : 0;
     });
 
+    /* Créditos são apenas informativos: não reduzem o custo de aquisição. */
     var cred = I.map(function (i) { return ipi[i] + pis[i] + cof[i] + icms[i]; });
-    var gross = I.map(function (i) { return fob[i] + ex[i] + insurance[i] + ii[i] + cred[i]; });
 
-    /* ---- comissão DM Comex ---- */
-    var grossTotal = sum(gross);
-    var dmT = Math.max(grossTotal * num(p.dmpct) / 100, num(p.dmmin));
+    /* ---- custo de aquisição ---- */
+    var costBase = I.map(function (i) {
+      return fob[i] + ex[i] + insurance[i] + ii[i] + ipi[i] + pis[i] + cof[i] + icms[i];
+    });
+
+    var commissionBase = sum(costBase);
+    var dmT = cnt ? Math.max(commissionBase * num(p.dmpct) / 100, num(p.dmmin)) : 0;
     var dm = fobShare.map(function (s) { return s * dmT; });
-
-    var net0 = I.map(function (i) { return fob[i] + ex[i] + insurance[i] + ii[i]; });
-    var net1 = I.map(function (i) { return net0[i] + dm[i]; });
-    var gr0 = I.map(function (i) { return net0[i] + cred[i]; });
-    var gr1 = I.map(function (i) { return net1[i] + cred[i]; });
-
     var includesDM = num(p.dm) === 1;
-    var net = includesDM ? net1 : net0;
-    var gr = includesDM ? gr1 : gr0;
-    var bs = net;
+    var cost = I.map(function (i) { return costBase[i] + (includesDM ? dm[i] : 0); });
 
-    /* ---- custos unitários ---- */
     function perUnit(arr) {
       return I.map(function (i) { return q[i] ? arr[i] / q[i] : 0; });
     }
-    var un0 = perUnit(net0);
-    var un1 = perUnit(net1);
-    var ug0 = perUnit(gr0);
-    var ug1 = perUnit(gr1);
-    var un = includesDM ? un1 : un0;
-    var ug = includesDM ? ug1 : ug0;
-
-    /* ---- preço e margem ---- */
-    var margem = num(p.margem);
-    var impv = num(p.impv);
-    var hasMargin = margem > 0;
-    var dv = 1 - (margem + impv) / 100;
-    var priceFor = function (u) { return hasMargin && dv > 0 ? Math.round(u / dv * 100) / 100 : 0; };
-    var pl = un.map(priceFor);
-    var pb = ug.map(priceFor);
-    var pr = pl;
-    var tv = I.map(function (i) { return pr[i] * q[i]; });
-    var lu = I.map(function (i) { return tv[i] * (1 - impv / 100) - bs[i]; });
+    var unitCost = perUnit(cost);
 
     /* ---- linhas do resultado ---- */
     function row(label, values, opts) {
       opts = opts || {};
       return {
+        id: opts.id || null,
         label: label,
         values: values,
         strong: !!opts.strong,
+        subtotal: !!opts.subtotal,
         unit: !!opts.unit,
-        hideNoMargin: !!opts.hideNoMargin,
         integer: !!opts.integer,
         total: 0
       };
@@ -204,23 +183,20 @@
 
     var rows = [
       row('Valor FOB', fob),
-      row('(+) Despesas de nacionalização', ex),
+      row('(+) Frete internacional', freight),
       row('(+) Seguro', insurance),
+      row('(=) Valor aduaneiro', va, { subtotal: true }),
+      row('(+) Demais despesas de nacionalização', otherExpenses),
       row('(+) Imposto de importação (II)', ii),
-      row('(+) Tributos recuperáveis na importação (PIS, COFINS, IPI, ICMS)', cred),
-      row('(=) CUSTO BRUTO DE AQUISIÇÃO (linha 83 do modelo)', gr0, { strong: true }),
-      row('(−) Abatimento dos créditos tributários', cred.map(function (v) { return -v; })),
-      row('(=) CUSTO LÍQUIDO DE AQUISIÇÃO (linha 93 do modelo)', net0, { strong: true }),
-      row('(+) Comissão DM Comex', dm),
-      row('(=) Custo líquido + comissão DM Comex', net1, { strong: true }),
-      row('Valor aduaneiro', va),
+      row('(+) IPI', ipi),
+      row('(+) PIS', pis),
+      row('(+) COFINS', cof),
+      row('(+) ICMS', icms),
+      row('(=) Custo de aquisição (sem comissão)', costBase, { strong: true }),
+      row('(+) Comissão DM Comex', dm, { id: 'dm' }),
+      row('(=) CUSTO TOTAL DE AQUISIÇÃO', cost, { strong: true }),
       row('Quantidade', q, { integer: true }),
-      row('Custo BRUTO unitário (linha 83)', ug0, { unit: true }),
-      row('Custo LÍQUIDO unitário (linha 93)', un0, { unit: true }),
-      row('Custo líquido unitário + DM Comex', un1, { unit: true }),
-      row('Preço de venda unitário', pr, { unit: true, hideNoMargin: true }),
-      row('Total de venda', tv, { hideNoMargin: true }),
-      row('Lucro bruto estimado', lu, { hideNoMargin: true })
+      row('Custo unitário de aquisição', unitCost, { unit: true })
     ];
 
     rows.forEach(function (r) {
@@ -231,8 +207,6 @@
       }
     });
 
-    var totalSale = sum(tv);
-    var totalProfit = sum(lu);
     var volumeTotal = sum(bases.CBM);
     var cbmPorContainer = num(p.cbmCont);
     var containerCount = Math.max(num(p.cont), 1);
@@ -251,6 +225,7 @@
       expenseTotals: expenseTotals,
       expenses: ex,
       freight: freight,
+      otherExpenses: otherExpenses,
       siscomex: siscomex,
       insurance: insurance,
       va: va,
@@ -260,23 +235,11 @@
       cof: cof,
       icms: icms,
       cred: cred,
-      gross: gross,
+      costBase: costBase,
+      cost: cost,
       dmTotal: dmT,
       dm: dm,
-      net: net,
-      net0: net0,
-      net1: net1,
-      grossCost: gr,
-      gross0: gr0,
-      gross1: gr1,
-      unit: {
-        net0: un0,
-        net1: un1,
-        gross0: ug0,
-        gross1: ug1,
-        price: pl,
-        marginPrice: pb
-      },
+      unit: { cost: unitCost },
       rows: rows,
       summary: {
         itens: cnt,
@@ -287,14 +250,21 @@
         ocupacao: capacidade > 0 ? volumeTotal / capacidade : 0,
         excedente: Math.max(volumeTotal - capacidade, 0),
         containersNecessarios: cbmPorContainer > 0 ? Math.ceil(volumeTotal / cbmPorContainer) : 0,
-        custoTotal: sum(bs),
-        vendaTotal: hasMargin ? totalSale : 0,
-        lucroTotal: hasMargin ? totalProfit : 0,
-        hasMargin: hasMargin,
-        dmTotal: dmT,
-        dmPercentual: grossTotal * num(p.dmpct) / 100,
+        mercadoria: sum(fob) + sum(ex) + sum(insurance),
+        tributos: sum(ii) + sum(ipi) + sum(pis) + sum(cof) + sum(icms),
+        custoBase: sum(costBase),
+        comissao: dmT,
+        custoTotal: sum(cost),
+        includesDM: includesDM,
+        dmPercentual: commissionBase * num(p.dmpct) / 100,
         dmMinimo: num(p.dmmin),
-        includesDM: includesDM
+        creditos: sum(cred),
+        creditosDetalhe: {
+          ipi: sum(ipi),
+          pis: sum(pis),
+          cofins: sum(cof),
+          icms: sum(icms)
+        }
       }
     };
   }

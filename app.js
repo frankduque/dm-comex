@@ -5,7 +5,8 @@
   'use strict';
 
   var cfg = window.DM_CONFIG || {};
-  var CLOUD = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && window.supabase.createClient);
+  var LOCAL_PREVIEW = /(?:[?&])local=1(?:&|$)/.test(window.location.search);
+  var CLOUD = !LOCAL_PREVIEW && !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && window.supabase.createClient);
   var sb = CLOUD ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   }) : null;
@@ -133,6 +134,8 @@
     var params = Object.assign({}, Calc.DEFAULTS, pl.params || {});
     var legacyFreight = params.frete;
     delete params.frete;
+    delete params.margem;
+    delete params.impv;
 
     var itens = (Array.isArray(pl.itens) ? pl.itens : []).map(function (it) {
       return {
@@ -553,7 +556,7 @@
   }
 
   function negCard(n) {
-    var sale = Calc.num(n.total_venda) > 0 ? Calc.brl(n.total_venda) : '—';
+    var cost = Calc.num(n.total_venda) > 0 ? Calc.brl(n.total_venda) : '—';
     return '<article class="neg-card">' +
       '<a class="neg-card-hit" href="#/n/' + encodeURIComponent(n.id) + '" aria-label="Abrir ' + esc(n.titulo) + '"></a>' +
       '<div class="neg-card-top">' + statusPill(n.status) + '<span class="neg-date">' + fmtDate(n.updated_at) + '</span></div>' +
@@ -563,7 +566,7 @@
       '</div>' +
       '<dl class="neg-figures">' +
         '<div><dt>Itens</dt><dd>' + Calc.int(n.itens_count || 0) + '</dd></div>' +
-        '<div><dt>Total de venda</dt><dd>' + sale + '</dd></div>' +
+        '<div><dt>Custo total</dt><dd>' + cost + '</dd></div>' +
       '</dl>' +
       '<div class="neg-card-foot">' +
         '<span class="neg-ref">' + esc(n.referencia || 'Sem referência') + '</span>' +
@@ -590,7 +593,7 @@
       ? '<div class="neg-grid">' + cards + '</div>'
       : '<div class="card empty-card">' + ICON.dots +
           '<h3>Nenhuma negociação ainda</h3>' +
-          '<p>Cadastre a primeira negociação, adicione os itens e acompanhe custo, preço e comissão em um só lugar.</p>' +
+          '<p>Cadastre a primeira negociação, adicione os itens e acompanhe o custo de aquisição, a cubagem e a comissão em um só lugar.</p>' +
           '<div class="empty-actions">' +
             '<button type="button" class="btn-primary" data-act="nova">Nova negociação</button>' +
             '<button type="button" class="btn-ghost" data-act="seed">Carregar exemplo</button>' +
@@ -603,7 +606,7 @@
           '<div>' +
             '<p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>DM Comex · Importação</p>' +
             '<h1>Negociações de importação</h1>' +
-            '<p class="lede">Cadastre cada negociação, adicione quantos itens quiser e mantenha custo, preço e comissão sempre atualizados.</p>' +
+            '<p class="lede">Cadastre cada negociação, adicione quantos itens quiser e mantenha o custo de aquisição, a cubagem e a comissão sempre atualizados.</p>' +
           '</div>' +
           '<div class="hero-actions">' +
             '<button type="button" class="btn-primary" data-act="nova">' + ICON.plus + ' Nova negociação</button>' +
@@ -671,12 +674,10 @@
      ===================================================================== */
 
   function paramField(key, label, unit, value) {
-    var v = key === 'margem' && !Calc.num(value) ? '' : value;
-    var ph = key === 'margem' ? ' placeholder="0"' : '';
     return '<div class="field">' +
       '<label for="p-' + key + '">' + label + '</label>' +
       '<div class="control">' +
-        '<input id="p-' + key + '" type="number" step="any" inputmode="decimal" data-k="' + key + '" value="' + esc(v) + '"' + ph + '>' +
+        '<input id="p-' + key + '" type="number" step="any" inputmode="decimal" data-k="' + key + '" value="' + esc(value) + '">' +
         (unit ? '<span class="unit">' + unit + '</span>' : '') +
       '</div>' +
     '</div>';
@@ -685,42 +686,59 @@
   function paramsSection(p) {
     return '<section class="card section">' +
       '<div class="section-head">' +
-        '<div><h2>Parâmetros</h2><p>Câmbio, tributos e comissão aplicados a esta negociação.</p></div>' +
+        '<div><h2>Parâmetros</h2><p>Câmbio, carga, tributos de importação e comissão da DM Comex.</p></div>' +
       '</div>' +
-      '<div class="params-grid">' +
-        paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
-        '<div class="field">' +
-          '<label for="p-tipoCont">Tipo de contêiner</label>' +
-          '<div class="control"><select id="p-tipoCont" data-container="1">' +
-            '<option value="33">20 pés · 33 m³</option>' +
-            '<option value="67.7">40 pés · 67,7 m³</option>' +
-            '<option value="76">40 pés HC · 76 m³</option>' +
-            '<option value="86">45 pés HC · 86 m³</option>' +
-            '<option value="custom">Personalizado</option>' +
-          '</select></div>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Câmbio e carga</h3>' +
+        '<div class="params-grid">' +
+          paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
+          '<div class="field">' +
+            '<label for="p-tipoCont">Tipo de contêiner</label>' +
+            '<div class="control"><select id="p-tipoCont" data-container="1">' +
+              '<option value="33">20 pés · 33 m³</option>' +
+              '<option value="67.7">40 pés · 67,7 m³</option>' +
+              '<option value="76">40 pés HC · 76 m³</option>' +
+              '<option value="86">45 pés HC · 86 m³</option>' +
+              '<option value="custom">Personalizado</option>' +
+            '</select></div>' +
+          '</div>' +
+          paramField('cont', 'Contêineres', '', p.cont) +
+          paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
+          paramField('seguro', 'Seguro', 'US$', p.seguro) +
         '</div>' +
-        paramField('cont', 'Contêineres', '', p.cont) +
-        paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
-        paramField('seguro', 'Seguro', 'US$', p.seguro) +
-        paramField('ii', 'II', '%', p.ii) +
-        paramField('ipi', 'IPI', '%', p.ipi) +
-        paramField('pis', 'PIS', '%', p.pis) +
-        paramField('cofins', 'COFINS', '%', p.cofins) +
-        paramField('icms', 'ICMS', '%', p.icms) +
-        paramField('margem', 'Margem desejada', '%', p.margem) +
-        paramField('impv', 'Impostos s/ venda', '%', p.impv) +
-        paramField('dmpct', 'DM Comex', '%', p.dmpct) +
-        paramField('dmmin', 'DM Comex mínimo', 'R$', p.dmmin) +
-        '<div class="field">' +
-          '<label for="p-dm">DM Comex no preço de venda</label>' +
-          '<div class="control"><select id="p-dm" data-k="dm">' +
-            '<option value="1"' + (Calc.num(p.dm) === 1 ? ' selected' : '') + '>Com DM Comex</option>' +
-            '<option value="0"' + (Calc.num(p.dm) !== 1 ? ' selected' : '') + '>Sem DM Comex</option>' +
-          '</select></div>' +
-        '</div>' +
+        '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
       '</div>' +
-      '<p class="note">Os custos aparecem sem e com a comissão da DM Comex. O campo <strong>DM Comex no preço de venda</strong> define se o preço parte do custo líquido com ou sem a comissão.</p>' +
-      '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Tributos de importação</h3>' +
+        '<p class="param-group-sub">Alíquotas aplicadas sobre o valor aduaneiro. Entram no custo de aquisição.</p>' +
+        '<div class="params-grid">' +
+          paramField('ii', 'II', '%', p.ii) +
+          paramField('ipi', 'IPI', '%', p.ipi) +
+          paramField('pis', 'PIS', '%', p.pis) +
+          paramField('cofins', 'COFINS', '%', p.cofins) +
+          paramField('icms', 'ICMS', '%', p.icms) +
+        '</div>' +
+        '<p class="note">O ICMS é calculado por dentro e incluído no custo. Os créditos tributários aparecem apenas como informação na proposta — não são abatidos do custo de aquisição.</p>' +
+      '</div>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Comissão DM Comex</h3>' +
+        '<p class="param-group-sub">Percentual sobre o custo de aquisição, com mínimo em reais.</p>' +
+        '<div class="params-grid">' +
+          paramField('dmpct', 'Comissão', '%', p.dmpct) +
+          paramField('dmmin', 'Mínimo', 'R$', p.dmmin) +
+          '<div class="field">' +
+            '<label for="p-dm">Incluir no custo</label>' +
+            '<div class="control"><select id="p-dm" data-k="dm">' +
+              '<option value="1"' + (Calc.num(p.dm) === 1 ? ' selected' : '') + '>Sim, incluir</option>' +
+              '<option value="0"' + (Calc.num(p.dm) !== 1 ? ' selected' : '') + '>Não incluir</option>' +
+            '</select></div>' +
+          '</div>' +
+        '</div>' +
+        '<p class="note">A comissão é calculada sobre o custo de aquisição sem ela. Quando marcada, entra no total da proposta.</p>' +
+      '</div>' +
     '</section>';
   }
 
@@ -837,9 +855,10 @@
         '</section>' +
 
         '<div class="kpis">' +
-          '<div class="kpi"><p>Custo de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
-          '<div class="kpi kpi--dark"><p>Total de venda</p><strong id="kpi-venda">—</strong><span id="kpi-venda-hint">informe a margem desejada</span></div>' +
-          '<div class="kpi"><p>Lucro bruto</p><strong id="kpi-lucro">—</strong><span id="kpi-lucro-hint">—</span></div>' +
+          '<div class="kpi kpi--dark"><p>Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
+          '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
+          '<div class="kpi"><p>Tributos de importação</p><strong id="kpi-tributos">—</strong><span>II, IPI, PIS, COFINS e ICMS</span></div>' +
+          '<div class="kpi"><p>Comissão DM Comex</p><strong id="kpi-comissao">—</strong><span id="kpi-comissao-hint">—</span></div>' +
         '</div>' +
 
         paramsSection(n.payload.params) +
@@ -848,20 +867,26 @@
 
         '<section class="card section">' +
           '<div class="section-head">' +
-            '<div><h2>Resultado por produto</h2><p>Custos em reais, com rateio das despesas por FOB, CBM, peso ou quantidade.</p></div>' +
+            '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais, com tributos de importação e comissão.</p></div>' +
           '</div>' +
           '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
           '<p class="note" id="dm-note"></p>' +
+          '<div class="credit-note" id="credits-note" hidden></div>' +
         '</section>' +
 
         '<section class="card section">' +
           '<div class="section-head">' +
-            '<div><h2>Proposta para o cliente</h2><p>Preço unitário e total por item, prontos para enviar.</p></div>' +
+            '<div><h2>Proposta de custo de aquisição</h2><p>Custo total que o cliente vai desembolsar, item a item.</p></div>' +
             '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
           '</div>' +
           '<div class="table-wrap"><table class="min-prop" id="tprop"></table></div>' +
-          '<div class="proposal-total"><span>Total da proposta</span><strong id="prop-total">—</strong></div>' +
-          '<p class="proposal-hint" id="margin-hint" hidden>Informe a margem desejada nos parâmetros para calcular os preços.</p>' +
+          '<div class="proposal-breakdown">' +
+            '<div class="proposal-line"><span>Mercadoria e despesas</span><strong id="prop-mercadoria">—</strong></div>' +
+            '<div class="proposal-line"><span>Tributos de importação</span><strong id="prop-tributos">—</strong></div>' +
+            '<div class="proposal-line"><span>Comissão DM Comex</span><strong id="prop-comissao">—</strong></div>' +
+            '<div class="proposal-line proposal-line--total"><span>Total da proposta</span><strong id="prop-total">—</strong></div>' +
+          '</div>' +
+          '<p class="credit-note credit-note--compact" id="prop-credits" hidden></p>' +
         '</section>' +
       '</div>';
 
@@ -913,77 +938,91 @@
       '<th>Total</th></tr></thead>';
 
     if (!r.items.length) {
-      return head + '<tbody><tr class="res-empty"><td colspan="2">Adicione itens para ver o resultado.</td></tr></tbody>';
+      return head + '<tbody><tr class="res-empty"><td colspan="2">Adicione itens para ver o custo.</td></tr></tbody>';
     }
 
     var body = r.rows.map(function (row) {
-      var hide = !r.summary.hasMargin && row.hideNoMargin;
+      if (row.id === 'dm' && !r.summary.includesDM) return '';
       var cls = 'res-row' +
         (row.strong ? ' res-row--strong' : '') +
         (row.unit ? ' res-row--key' : '') +
-        (row.hideNoMargin && r.summary.hasMargin ? ' res-row--price' : '');
+        (row.subtotal ? ' res-row--sub' : '');
       var f = row.integer ? Calc.int : Calc.brl;
       var cells = row.values.map(function (v) {
-        return '<td>' + (hide ? '' : f(v)) + '</td>';
+        return '<td>' + f(v) + '</td>';
       }).join('');
       return '<tr class="' + cls + '"><td>' + esc(row.label) + '</td>' + cells +
-        '<td>' + (hide ? '' : f(row.total)) + '</td></tr>';
+        '<td>' + f(row.total) + '</td></tr>';
     }).join('');
 
     return head + '<tbody>' + body + '</tbody>';
   }
 
   function proposalTable(r) {
-    var head = '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr></thead>';
+    var head = '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>';
     var rows = r.items.map(function (it, i) {
       return '<tr>' +
         '<td>' + esc(it.cod || '—') + '</td>' +
         '<td>' + esc(it.nome || '') + '</td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
-        '<td>' + (r.summary.hasMargin ? Calc.brl(r.unit.price[i]) : '') + '</td>' +
-        '<td>' + (r.summary.hasMargin ? Calc.brl(r.rows[16].values[i]) : '') + '</td>' +
+        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(r.cost[i]) + '</td>' +
       '</tr>';
     }).join('');
 
     if (!r.items.length) rows = '<tr class="res-empty"><td colspan="5">Adicione itens para montar a proposta.</td></tr>';
 
     rows += '<tr class="res-row--strong"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td>' +
-      '<td>' + (r.summary.hasMargin ? Calc.brl(r.summary.vendaTotal) : '') + '</td></tr>';
+      '<td>' + Calc.brl(r.summary.custoTotal) + '</td></tr>';
 
     return head + '<tbody>' + rows + '</tbody>';
   }
 
   function paintPrint(r) {
     var n = state.neg;
+    var s = r.summary;
     var rows = r.items.map(function (it, i) {
       return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
-        '<td>' + (r.summary.hasMargin ? Calc.brl(r.unit.price[i]) : '—') + '</td>' +
-        '<td>' + (r.summary.hasMargin ? Calc.brl(r.rows[16].values[i]) : '—') + '</td></tr>';
+        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
     }).join('');
     if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
-    var total = r.summary.hasMargin ? Calc.brl(r.summary.vendaTotal) : '—';
+    var total = Calc.brl(s.custoTotal);
+    var comissao = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
+    var credits = s.creditos > 0
+      ? '<p class="print-fine"><strong>Créditos tributários potenciais (informativo):</strong> ' + Calc.brl(s.creditos) +
+        ' (IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
+        ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '). ' +
+        'Não abatidos do custo de aquisição; o aproveitamento depende do regime e da apuração do importador.</p>'
+      : '';
 
     printEl.innerHTML =
       '<div class="print-head">' +
         '<div class="print-brand"><span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>DM COMEX</div>' +
-        '<div class="print-head-right">Proposta comercial<br>' + fmtDate(n.data) + '</div>' +
+        '<div class="print-head-right">Proposta de custo de aquisição<br>' + fmtDate(n.data) + '</div>' +
       '</div>' +
       '<h1>' + esc(n.titulo) + '</h1>' +
       '<p class="print-sub">' + esc(n.cliente || '') + (n.referencia ? ' · ' + esc(n.referencia) : '') + '</p>' +
       (r.items.length
-        ? '<p class="print-sub">Cubagem total: ' + Calc.dec(r.summary.volume, 1) + ' m³' +
-          (r.summary.capacidade > 0
-            ? ' · ' + Calc.int(r.summary.containers) + (r.summary.containers === 1 ? ' contêiner' : ' contêineres') + ' de ' + Calc.dec(r.summary.cbmPorContainer, 1) + ' m³'
+        ? '<p class="print-sub">Cubagem total: ' + Calc.dec(s.volume, 1) + ' m³' +
+          (s.capacidade > 0
+            ? ' · ' + Calc.int(s.containers) + (s.containers === 1 ? ' contêiner' : ' contêineres') + ' de ' + Calc.dec(s.cbmPorContainer, 1) + ' m³'
             : '') +
           '</p>'
         : '') +
-      '<table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr></thead>' +
+      '<table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
       '<tbody>' + rows +
         '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td><td>' + total + '</td></tr>' +
       '</tbody></table>' +
-      '<div class="print-total"><span>Total da proposta</span><strong>' + total + '</strong></div>' +
-      '<p class="print-fine">Valores em reais. Proposta estimada, sujeita às condições comerciais e tributárias vigentes na data de emissão.</p>';
+      '<div class="print-breakdown">' +
+        '<div><span>Mercadoria e despesas</span><strong>' + Calc.brl(s.mercadoria) + '</strong></div>' +
+        '<div><span>Tributos de importação</span><strong>' + Calc.brl(s.tributos) + '</strong></div>' +
+        '<div><span>Comissão DM Comex</span><strong>' + comissao + '</strong></div>' +
+      '</div>' +
+      '<div class="print-total"><span>Custo total de aquisição</span><strong>' + total + '</strong></div>' +
+      credits +
+      '<p class="print-fine">Custo estimado, sujeito às condições comerciais e tributárias vigentes na data de emissão.</p>';
   }
 
   function syncContainerSelect() {
@@ -1042,24 +1081,23 @@
     var s = r.summary;
 
     n.itens_count = s.itens;
-    n.total_venda = s.vendaTotal;
+    n.total_venda = s.custoTotal;
 
     var kc = byId('kpi-custo');
-    var kv = byId('kpi-venda');
-    var kl = byId('kpi-lucro');
-    if (kc) kc.textContent = Calc.brl(s.custoTotal);
-    if (kv) kv.textContent = s.hasMargin ? Calc.brl(s.vendaTotal) : '—';
-    if (kl) kl.textContent = s.hasMargin ? Calc.brl(s.lucroTotal) : '—';
     var kch = byId('kpi-custo-hint');
-    var kvh = byId('kpi-venda-hint');
-    var klh = byId('kpi-lucro-hint');
+    var km = byId('kpi-mercadoria');
+    var kt = byId('kpi-tributos');
+    var kcom = byId('kpi-comissao');
+    var kcomh = byId('kpi-comissao-hint');
+    if (kc) kc.textContent = Calc.brl(s.custoTotal);
     if (kch) kch.textContent = s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex';
-    if (kvh) kvh.textContent = s.hasMargin
-      ? Calc.int(s.itens) + (s.itens === 1 ? ' item' : ' itens') + ' · ' + Calc.brl(s.custoTotal) + ' de custo'
-      : 'informe a margem desejada';
-    if (klh) klh.textContent = s.hasMargin
-      ? 'margem de ' + Calc.dec(Calc.num(n.payload.params.margem), 2) + '%'
-      : '—';
+    if (km) km.textContent = Calc.brl(s.mercadoria);
+    if (kt) kt.textContent = Calc.brl(s.tributos);
+    if (kcom) kcom.textContent = Calc.brl(s.comissao);
+    if (kcomh) {
+      kcomh.textContent = (s.includesDM ? 'incluída no custo' : 'não incluída no custo') +
+        ' · mínimo ' + Calc.brl(s.dmMinimo);
+    }
 
     var etCells = appEl.querySelectorAll('[data-et]');
     for (var i = 0; i < etCells.length; i++) {
@@ -1083,16 +1121,49 @@
     if (tprop) tprop.innerHTML = proposalTable(r);
 
     var propTotal = byId('prop-total');
-    if (propTotal) propTotal.textContent = s.hasMargin ? Calc.brl(s.vendaTotal) : '—';
+    if (propTotal) propTotal.textContent = Calc.brl(s.custoTotal);
 
-    var hint = byId('margin-hint');
-    if (hint) hint.hidden = s.hasMargin;
+    var propMerc = byId('prop-mercadoria');
+    if (propMerc) propMerc.textContent = Calc.brl(s.mercadoria);
+    var propTrib = byId('prop-tributos');
+    if (propTrib) propTrib.textContent = Calc.brl(s.tributos);
+    var propCom = byId('prop-comissao');
+    if (propCom) propCom.textContent = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
+
+    var creditsNote = byId('credits-note');
+    if (creditsNote) {
+      if (s.creditos > 0) {
+        creditsNote.hidden = false;
+        creditsNote.innerHTML =
+          '<div class="credit-note-head"><strong>Créditos tributários potenciais (informativo)</strong>' +
+          '<span>' + Calc.brl(s.creditos) + '</span></div>' +
+          '<p>IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
+          ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '</p>' +
+          '<p>Não abatidos do custo de aquisição. O aproveitamento depende do regime e da apuração do importador.</p>';
+      } else {
+        creditsNote.hidden = true;
+        creditsNote.innerHTML = '';
+      }
+    }
+
+    var propCredits = byId('prop-credits');
+    if (propCredits) {
+      if (s.creditos > 0) {
+        propCredits.hidden = false;
+        propCredits.textContent = 'Créditos tributários potenciais (informativo): ' + Calc.brl(s.creditos) +
+          '. Não abatidos do custo de aquisição; sujeitos ao regime e à apuração do importador.';
+      } else {
+        propCredits.hidden = true;
+        propCredits.textContent = '';
+      }
+    }
 
     var dmNote = byId('dm-note');
     if (dmNote) {
       dmNote.textContent = 'Comissão DM Comex: ' + Calc.dec(Calc.num(n.payload.params.dmpct), 2) +
-        '% do custo bruto = ' + Calc.brl(s.dmPercentual) + '; mínimo ' + Calc.brl(s.dmMinimo) +
-        '. Vale o maior: ' + Calc.brl(s.dmTotal) + '. Entra só como comissão, sem gerar crédito de imposto.';
+        '% do custo de aquisição = ' + Calc.brl(s.dmPercentual) + '; mínimo ' + Calc.brl(s.dmMinimo) +
+        '. Vale o maior: ' + Calc.brl(s.comissao) + '.' +
+        (s.includesDM ? ' Incluída no total.' : ' Não incluída no total.');
     }
 
     var count = byId('items-count');
@@ -1352,7 +1423,7 @@
       }, clone(Calc.EXAMPLE.itens));
       await createNeg(n);
       safeSet(SEED_KEY, '1');
-      toast('Exemplo carregado. Ajuste a margem para ver os preços.');
+      toast('Exemplo carregado. Ajuste os parâmetros conforme a cotação.');
       location.hash = '#/n/' + encodeURIComponent(n.id);
     } catch (e) {
       toast('Não foi possível carregar o exemplo: ' + msg(e), true);
