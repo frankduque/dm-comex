@@ -352,6 +352,9 @@ h1{
   display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));
   gap:15px 18px;
 }
+.params-grid--six{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1100px){.params-grid--six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.params-grid--six{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .param-group + .param-group{
   margin-top:22px;padding-top:20px;
   border-top:1px solid rgba(24,41,65,.07);

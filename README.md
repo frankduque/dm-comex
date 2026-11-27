@@ -68,7 +68,7 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 - **Nova negociação**: título, cliente, referência/PI e data. Parâmetros e as 15 despesas padrão já vêm preenchidos.
 - **N itens**: adicione, edite ou remova produtos (código, descrição, quantidade, FOB, CBM e peso). A coluna **CBM total** mostra a cubagem de cada produto (CBM unitário × quantidade).
 - **Cubagem**: escolha o **tipo de contêiner** (20' · 33 m³, 40' · 67,7 m³, 40' HC · 76 m³ ou 45' HC · 86 m³) ou **Personalizado**. O painel **Cubagem total da carga** soma os itens e compara com a capacidade (contêineres × cubagem por contêiner), mostrando a ocupação e alertando quando a carga excede. Para carga embalada, o aproveitamento real costuma ser 85–90% do volume interno.
-- **Despesas**: todos os valores são editáveis, inclusive o **frete internacional**. O rateio pode ser por FOB, CBM, PESO ou QTD. Frete e Siscomex são linhas fixas do modelo (não podem ser removidas).
+- **Despesas**: o **frete internacional** vem do parâmetro de carga (frete por contêiner × contêineres × câmbio) e aparece como linha calculada. As demais despesas são editáveis. O rateio pode ser por FOB, CBM, PESO ou QTD. Siscomex é uma linha fixa, mas com valor editável.
 - **Margem e preço de venda**: removidos por enquanto. A proposta é de **custo de aquisição**, não de preço de revenda.
 - **Proposta**: custo unitário e total por item, com o resumo de mercadoria/despesas, tributos e comissão. Os créditos tributários (IPI, PIS, COFINS e ICMS) aparecem **apenas como informação** — não são abatidos do custo.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
@@ -85,7 +85,7 @@ O motor em `js/calc.js` calcula o custo de aquisição da importação:
 - custo total de aquisição = mercadoria e despesas + tributos + comissão (quando incluída);
 - créditos tributários são informativos e não reduzem o custo — o aproveitamento depende do regime do importador.
 
-A mudança em relação ao modelo original: o frete deixou de ser um parâmetro por contêiner e passou a ser uma **linha editável** da tabela de despesas (valor total em USD/BRL). Os parâmetros **Contêineres** e **Cubagem por contêiner** definem a capacidade usada no painel de cubagem e no alerta de volume — o frete não é mais multiplicado por eles. Margem e impostos sobre venda foram removidos: o foco é o custo de aquisição.
+O frete voltou a ser um **parâmetro por contêiner** em Câmbio e carga: `frete total = frete por contêiner × contêineres × câmbio`. Na tabela de despesas ele aparece como linha calculada (não editável), e qualquer mudança em contêineres, frete ou câmbio recalcula despesas, tributos, comissão e custo total. Os parâmetros **Contêineres** e **Cubagem por contêiner** também definem a capacidade do painel de cubagem e o alerta de volume. Margem e impostos sobre venda foram removidos: o foco é o custo de aquisição.
 
 ### Desenvolvimento local
 

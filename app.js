@@ -131,9 +131,8 @@
     n.status = STATUS[n.status] ? n.status : 'rascunho';
 
     var pl = n.payload && typeof n.payload === 'object' ? n.payload : {};
+    var hasFreightParam = !!(pl.params && Object.prototype.hasOwnProperty.call(pl.params, 'frete'));
     var params = Object.assign({}, Calc.DEFAULTS, pl.params || {});
-    var legacyFreight = params.frete;
-    delete params.frete;
     delete params.margem;
     delete params.impv;
 
@@ -152,6 +151,8 @@
       ? pl.despesas
       : clone(Calc.DEFAULT_EXPENSES);
 
+    var legacyFreightRow = null;
+
     despesas = despesas.map(function (e) {
       var out = {
         id: e.id || newId(),
@@ -161,10 +162,11 @@
         crit: ['FOB', 'CBM', 'PESO', 'QTD'].indexOf(e.crit) >= 0 ? e.crit : 'CBM',
         kind: e.kind || null
       };
-      if (e.calc || /\(do par[âa]metro\)/i.test(out.nome)) {
+      if (e.calc || /\(do par[âa]metro\)/i.test(out.nome) || e.kind === 'frete') {
+        if (!legacyFreightRow) legacyFreightRow = e;
         out.id = 'frete';
         out.nome = 'Frete internacional';
-        out.v = e.v != null ? e.v : (legacyFreight != null ? legacyFreight : 5500);
+        out.v = 0;
         out.cur = 'USD';
         out.crit = e.crit || 'CBM';
         out.kind = 'frete';
@@ -173,13 +175,25 @@
       return out;
     });
 
+    if (!hasFreightParam) {
+      var cambioAtual = Calc.num(params.cambio) || 1;
+      if (legacyFreightRow && legacyFreightRow.v != null && legacyFreightRow.v !== '') {
+        params.frete = legacyFreightRow.cur === 'BRL'
+          ? Calc.num(legacyFreightRow.v) / cambioAtual
+          : Calc.num(legacyFreightRow.v);
+      } else {
+        params.frete = Calc.DEFAULTS.frete;
+      }
+    }
+    if (params.frete == null || params.frete === '') params.frete = Calc.DEFAULTS.frete;
+
     if (!despesas.some(function (e) { return e.kind === 'frete'; })) {
       var f = Calc.DEFAULT_EXPENSES.filter(function (e) { return e.kind === 'frete'; })[0];
       despesas.unshift({
         id: 'frete',
         nome: f.nome,
-        v: legacyFreight != null ? legacyFreight : f.v,
-        cur: f.cur,
+        v: 0,
+        cur: 'USD',
         crit: f.crit,
         kind: 'frete'
       });
@@ -691,7 +705,7 @@
 
       '<div class="param-group">' +
         '<h3 class="param-group-title">Câmbio e carga</h3>' +
-        '<div class="params-grid">' +
+        '<div class="params-grid params-grid--six">' +
           paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
           '<div class="field">' +
             '<label for="p-tipoCont">Tipo de contêiner</label>' +
@@ -704,10 +718,11 @@
             '</select></div>' +
           '</div>' +
           paramField('cont', 'Contêineres', '', p.cont) +
+          paramField('frete', 'Frete por contêiner', 'US$', p.frete) +
           paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
           paramField('seguro', 'Seguro', 'US$', p.seguro) +
         '</div>' +
-        '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
+        '<p class="note"><strong>Frete total</strong> = frete por contêiner × contêineres × câmbio. <strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
       '</div>' +
 
       '<div class="param-group">' +
@@ -783,6 +798,22 @@
 
   function expenseRow(e, i) {
     var fixed = e.kind === 'frete' || e.kind === 'siscomex';
+
+    if (e.kind === 'frete') {
+      return '<tr>' +
+        '<td><input class="cell t" data-e="' + i + '" data-f="nome" value="' + esc(e.nome) + '" placeholder="Despesa"></td>' +
+        '<td class="muted" title="Valor por contêiner definido nos parâmetros">—</td>' +
+        '<td class="muted">USD</td>' +
+        '<td class="num" data-et="' + i + '">—</td>' +
+        '<td><select class="cell sel" data-e="' + i + '" data-f="crit" aria-label="Rateio">' +
+          ['FOB', 'CBM', 'PESO', 'QTD'].map(function (k) {
+            return '<option value="' + k + '"' + (e.crit === k ? ' selected' : '') + '>' + k + '</option>';
+          }).join('') +
+        '</select></td>' +
+        '<td class="actions-col"><span class="row-lock" title="Linha fixa do cálculo">' + ICON.lock + '</span></td>' +
+      '</tr>';
+    }
+
     return '<tr>' +
       '<td><input class="cell t" data-e="' + i + '" data-f="nome" value="' + esc(e.nome) + '" placeholder="Despesa"></td>' +
       '<td><input class="cell" type="number" step="any" inputmode="decimal" data-e="' + i + '" data-f="v" value="' + esc(e.v) + '"></td>' +
@@ -806,7 +837,7 @@
   function expensesSection(n) {
     return '<section class="card section">' +
       '<div class="section-head">' +
-        '<div><h2>Despesas de nacionalização</h2><p>Todos os valores são editáveis, inclusive o frete internacional.</p></div>' +
+        '<div><h2>Despesas de nacionalização</h2><p>O frete vem dos parâmetros de carga; as demais despesas são editáveis.</p></div>' +
         '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-exp">' + ICON.plus + ' Adicionar despesa</button></div>' +
       '</div>' +
       '<div class="table-wrap"><table class="min-exp">' +
@@ -814,7 +845,7 @@
         '<tbody id="tbody-exps">' + n.payload.despesas.map(expenseRow).join('') + '</tbody>' +
       '</table></div>' +
       '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
-      '<p class="note">Rateio: <strong>FOB</strong> = valor da mercadoria · <strong>CBM</strong> = volume · <strong>PESO</strong> = peso bruto · <strong>QTD</strong> = quantidade. Frete e Siscomex são linhas fixas do modelo — os valores podem ser alterados, mas as linhas não são removidas.</p>' +
+      '<p class="note"><strong>Frete internacional</strong> = frete por contêiner (parâmetro em Câmbio e carga) × contêineres × câmbio. Rateio: <strong>FOB</strong> = valor da mercadoria · <strong>CBM</strong> = volume · <strong>PESO</strong> = peso bruto · <strong>QTD</strong> = quantidade. <strong>Frete</strong> e <strong>Taxa Siscomex</strong> são linhas fixas do modelo; o Siscomex é editável aqui, o frete vem dos parâmetros.</p>' +
     '</section>';
   }
 

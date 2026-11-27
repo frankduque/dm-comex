@@ -7,6 +7,7 @@
   var DEFAULTS = {
     cambio: 5.8,
     cont: 1,
+    frete: 5500,
     cbmCont: 76,
     seguro: 60,
     ii: 16.2,
@@ -23,7 +24,7 @@
      'frete' entra no valor aduaneiro; 'siscomex' entra na base do ICMS. */
   var DEFAULT_EXPENSES = [
     { id: 'siscomex', nome: 'Taxa Siscomex', v: 154.3, cur: 'BRL', crit: 'FOB', kind: 'siscomex' },
-    { id: 'frete', nome: 'Frete internacional', v: 5500, cur: 'USD', crit: 'CBM', kind: 'frete' },
+    { id: 'frete', nome: 'Frete internacional', v: 0, cur: 'USD', crit: 'CBM', kind: 'frete' },
     { id: 'doc-bl', nome: 'Documentação BL fee', v: 580, cur: 'BRL', crit: 'CBM' },
     { id: 'sea-cont', nome: 'Sea cont protect essencial fee', v: 180, cur: 'BRL', crit: 'CBM' },
     { id: 'handling-agent', nome: 'Handling agent fee', v: 125, cur: 'USD', crit: 'CBM' },
@@ -104,8 +105,10 @@
 
     /* ---- câmbio e despesas ---- */
     var fob = bases.FOB.map(function (x) { return x * c; });
+    var containerCount = Math.max(num(p.cont), 1);
 
     var expenseTotals = exps.map(function (e) {
+      if (e.kind === 'frete') return num(p.frete) * containerCount * c;
       return num(e.v) * (e.cur === 'USD' ? c : 1);
     });
 
@@ -209,7 +212,6 @@
 
     var volumeTotal = sum(bases.CBM);
     var cbmPorContainer = num(p.cbmCont);
-    var containerCount = Math.max(num(p.cont), 1);
     var capacidade = cbmPorContainer * containerCount;
 
     return {
