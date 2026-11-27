@@ -902,7 +902,7 @@
 
         '<div class="kpis">' +
           '<div class="kpi kpi--dark"><p>Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
-          '<div class="kpi"><p>Total da proforma</p><strong id="kpi-fob">—</strong><span id="kpi-fob-hint">FOB em US$</span></div>' +
+          '<div class="kpi"><p>Total da proforma</p><strong id="kpi-fob">—</strong><span class="kpi-fx" id="kpi-fob-brl">—</span><span id="kpi-fob-hint">FOB em US$</span></div>' +
           '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
           '<div class="kpi"><p>Tributos de importação</p><strong id="kpi-tributos">—</strong><span>II, IPI, PIS, COFINS e ICMS</span></div>' +
           '<div class="kpi"><p>Comissão DM Comex</p><strong id="kpi-comissao">—</strong><span id="kpi-comissao-hint">—</span></div>' +
@@ -1154,6 +1154,7 @@
     var kch = byId('kpi-custo-hint');
     var kf = byId('kpi-fob');
     var kfh = byId('kpi-fob-hint');
+    var kfb = byId('kpi-fob-brl');
     var km = byId('kpi-mercadoria');
     var kt = byId('kpi-tributos');
     var kcom = byId('kpi-comissao');
@@ -1161,6 +1162,7 @@
     if (kc) kc.textContent = Calc.brl(s.custoTotal);
     if (kch) kch.textContent = s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex';
     if (kf) kf.textContent = Calc.usd(s.fobTotal);
+    if (kfb) kfb.textContent = '≈ ' + Calc.brl(s.fobBrl);
     if (kfh) kfh.textContent = Calc.int(s.itens) + (s.itens === 1 ? ' item' : ' itens') + ' · ' + Calc.int(r.totalQty) + ' un';
     if (km) km.textContent = Calc.brl(s.mercadoria);
     if (kt) kt.textContent = Calc.brl(s.tributos);

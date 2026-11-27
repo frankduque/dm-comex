@@ -333,6 +333,10 @@ h1{
   font-weight:800;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums;
 }
 .kpi span{display:block;margin-top:6px;font-size:11px;line-height:1.4;color:var(--muted)}
+.kpi .kpi-fx{
+  display:block;margin-top:4px;font-size:12px;font-weight:700;
+  color:var(--blue);font-variant-numeric:tabular-nums;
+}
 .kpi--dark{
   position:relative;overflow:hidden;border:0;color:#fff;
   background:linear-gradient(135deg,var(--navy) 0%,#12356e 55%,var(--blue) 100%);

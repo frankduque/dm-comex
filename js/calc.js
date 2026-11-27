@@ -257,6 +257,7 @@
         mercadoria: sum(fob) + sum(ex) + sum(insurance),
         tributos: sum(ii) + sum(ipi) + sum(pis) + sum(cof) + sum(icms),
         fobTotal: sum(bases.FOB),
+        fobBrl: sum(fob),
         pesoTotal: sum(bases.PESO),
         custoBase: sum(costBase),
         comissao: dmT,
