@@ -689,6 +689,16 @@
       '</div>' +
       '<div class="params-grid">' +
         paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
+        '<div class="field">' +
+          '<label for="p-tipoCont">Tipo de contêiner</label>' +
+          '<div class="control"><select id="p-tipoCont" data-container="1">' +
+            '<option value="33">20 pés · 33 m³</option>' +
+            '<option value="67.7">40 pés · 67,7 m³</option>' +
+            '<option value="76">40 pés HC · 76 m³</option>' +
+            '<option value="86">45 pés HC · 86 m³</option>' +
+            '<option value="custom">Personalizado</option>' +
+          '</select></div>' +
+        '</div>' +
         paramField('cont', 'Contêineres', '', p.cont) +
         paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
         paramField('seguro', 'Seguro', 'US$', p.seguro) +
@@ -710,7 +720,7 @@
         '</div>' +
       '</div>' +
       '<p class="note">Os custos aparecem sem e com a comissão da DM Comex. O campo <strong>DM Comex no preço de venda</strong> define se o preço parte do custo líquido com ou sem a comissão.</p>' +
-      '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno.</p>' +
+      '<p class="note"><strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
     '</section>';
   }
 
@@ -976,6 +986,19 @@
       '<p class="print-fine">Valores em reais. Proposta estimada, sujeita às condições comerciais e tributárias vigentes na data de emissão.</p>';
   }
 
+  function syncContainerSelect() {
+    var sel = byId('p-tipoCont');
+    if (!sel || !state.neg) return;
+    var cbm = Calc.num(state.neg.payload.params.cbmCont);
+    var match = 'custom';
+    for (var i = 0; i < sel.options.length; i++) {
+      var opt = sel.options[i];
+      if (opt.value === 'custom') continue;
+      if (Math.abs(Calc.num(opt.value) - cbm) < 0.05) { match = opt.value; break; }
+    }
+    sel.value = match;
+  }
+
   function paintVolume(s) {
     var panel = byId('volume-panel');
     if (!panel) return;
@@ -1051,6 +1074,7 @@
     }
 
     paintVolume(s);
+    syncContainerSelect();
 
     var tres = byId('tres');
     if (tres) tres.innerHTML = resultsTable(r);
@@ -1087,6 +1111,14 @@
     var d = t.dataset || {};
     if (Object.prototype.hasOwnProperty.call(d, 'k')) {
       n.payload.params[d.k] = t.value;
+      return true;
+    }
+    if (d.container) {
+      if (t.value !== 'custom') {
+        n.payload.params.cbmCont = t.value;
+        var ci = byId('p-cbmCont');
+        if (ci) ci.value = t.value;
+      }
       return true;
     }
     if (Object.prototype.hasOwnProperty.call(d, 'i')) {
@@ -1375,6 +1407,10 @@
       calcAndPaint();
       scheduleSave();
       saveNow().catch(function () { /* erro já avisado */ });
+      if (t.hasAttribute && t.hasAttribute('data-container') && t.value === 'custom') {
+        var ci = byId('p-cbmCont');
+        if (ci) ci.focus();
+      }
     }
   });
 

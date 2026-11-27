@@ -67,7 +67,7 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 
 - **Nova negociação**: título, cliente, referência/PI e data. Parâmetros e as 15 despesas padrão já vêm preenchidos.
 - **N itens**: adicione, edite ou remova produtos (código, descrição, quantidade, FOB, CBM e peso). A coluna **CBM total** mostra a cubagem de cada produto (CBM unitário × quantidade).
-- **Cubagem**: o painel **Cubagem total da carga** soma os itens e compara com a capacidade (contêineres × cubagem por contêiner), mostrando a ocupação e alertando quando a carga excede. Referência de volume interno: 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ser 85–90% do volume interno.
+- **Cubagem**: escolha o **tipo de contêiner** (20' · 33 m³, 40' · 67,7 m³, 40' HC · 76 m³ ou 45' HC · 86 m³) ou **Personalizado**. O painel **Cubagem total da carga** soma os itens e compara com a capacidade (contêineres × cubagem por contêiner), mostrando a ocupação e alertando quando a carga excede. Para carga embalada, o aproveitamento real costuma ser 85–90% do volume interno.
 - **Despesas**: todos os valores são editáveis, inclusive o **frete internacional**. O rateio pode ser por FOB, CBM, PESO ou QTD. Frete e Siscomex são linhas fixas do modelo (não podem ser removidas).
 - **Margem**: informe a margem desejada para calcular preço unitário, total e lucro. Sem margem, os preços ficam em branco.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
