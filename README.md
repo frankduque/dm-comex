@@ -1,0 +1,89 @@
+# DM Comex · Gestão de importação
+
+Aplicação web para cadastrar **negociações de importação**, com **N itens por negociação**, despesas de nacionalização editáveis e cálculo de custo, preço de venda e comissão DM Comex.
+
+- Site estático (HTML + CSS + JavaScript), sem build e sem dependências de CDN no navegador.
+- Roda em **modo local** (salva no navegador) ou em **modo nuvem** com Supabase (login e negociações compartilhadas).
+- Visual baseado no padrão UBBPay, adaptado para a DM Comex.
+
+## Publicação
+
+GitHub Pages, branch `main`, raiz do repositório:
+
+**https://frankduque.github.io/dm-comex/**
+
+## Estrutura
+
+```
+index.html                 → shell da aplicação
+styles.css                 → identidade visual e responsivo
+app.js                     → rotas, telas, CRUD, autosave e Supabase
+config.js                  → URL + anon key do Supabase (públicas)
+js/calc.js                 → motor de cálculo (sem DOM)
+js/supabase.js             → SDK vendorizado
+fonts/                     → Plus Jakarta Sans + licença OFL
+supabase/schema.sql        → tabela, RLS e função keep_alive
+.github/workflows/keep-alive.yml
+```
+
+## Rodar localmente
+
+```bash
+python -m http.server 8080
+# abra http://localhost:8080
+```
+
+Também funciona abrindo o `index.html` direto, mas servir por HTTP evita restrições de origem do navegador.
+
+## Ativar a nuvem (Supabase)
+
+1. Crie uma conta em [supabase.com](https://supabase.com) e um projeto novo (plano **Free**, região **São Paulo**).
+2. No **SQL Editor**, cole e execute todo o conteúdo de `supabase/schema.sql`.
+3. Em **Authentication → Users**, crie uma conta (e-mail + senha) para cada pessoa da equipe. Não é preciso configurar SMTP.
+4. Em **Project Settings → API**, copie **Project URL** e **anon public key**.
+5. Preencha `config.js`:
+
+```js
+window.DM_CONFIG = {
+  SUPABASE_URL: 'https://SEU-PROJETO.supabase.co',
+  SUPABASE_ANON_KEY: 'eyJ...'
+};
+```
+
+6. Publique. A tela de login aparece automaticamente quando as duas chaves estão preenchidas.
+
+> A chave `anon` é pública por design. A proteção vem das políticas **RLS** do `schema.sql`: só usuários autenticados leem/escrevem, e a chave anônima só executa a função `keep_alive()`. **Nunca** use a chave `service_role` no front-end.
+
+### Manter o projeto free acordado
+
+O plano free pausa projetos após ~1 semana sem atividade. O workflow `.github/workflows/keep-alive.yml` consulta a função `keep_alive()` a cada 3 dias. Para ativá-lo, cadastre em **Settings → Secrets and variables → Actions**:
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+
+Observação: o GitHub desativa workflows agendados após 60 dias sem commits no repositório. Se isso acontecer, reative o workflow ou aponte um monitor gratuito (UptimeRobot, cron-job.org) para `SEU-PROJETO.supabase.co/rest/v1/rpc/keep_alive`.
+
+## Uso
+
+- **Nova negociação**: título, cliente, referência/PI e data. Parâmetros e as 15 despesas padrão já vêm preenchidos.
+- **N itens**: adicione, edite ou remova produtos (código, descrição, quantidade, FOB, CBM e peso).
+- **Despesas**: todos os valores são editáveis, inclusive o **frete internacional**. O rateio pode ser por FOB, CBM, PESO ou QTD. Frete e Siscomex são linhas fixas do modelo (não podem ser removidas).
+- **Margem**: informe a margem desejada para calcular preço unitário, total e lucro. Sem margem, os preços ficam em branco.
+- **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
+- **Exportar/Importar JSON**: backup e migração entre navegadores/contas.
+- **Imprimir / PDF**: gera a proposta comercial limpa, em A4.
+
+## Modelo de cálculo
+
+O motor em `js/calc.js` é um porte fiel do modelo original (PI MT-A261116):
+
+- FOB × câmbio, rateio das despesas por FOB/CBM/PESO/QTD e seguro rateado por FOB;
+- valor aduaneiro = FOB + frete + seguro; II, IPI, PIS, COFINS e ICMS com os créditos tributários;
+- comissão DM Comex = maior valor entre o percentual sobre o custo bruto e o mínimo;
+- custo líquido com/sem comissão, preço pela margem sobre o custo e lucro após impostos sobre a venda.
+
+A mudança em relação ao modelo original: o frete deixou de ser um parâmetro por contêiner e passou a ser uma **linha editável** da tabela de despesas (valor total em USD/BRL). O parâmetro **Contêineres** continua sendo usado apenas no alerta de capacidade de volume (68 CBM por contêiner).
+
+## Dados
+
+Cada negociação é uma linha da tabela `negotiations`, com os parâmetros, itens e despesas em um campo `payload` (JSONB). A lista usa apenas colunas leves (`titulo`, `cliente`, `status`, `itens_count`, `total_venda`, `updated_at`).

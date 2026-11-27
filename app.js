@@ -1,0 +1,1417 @@
+/* DM Comex — negociações de importação.
+   Funciona 100% local (localStorage) e passa a sincronizar quando o Supabase
+   estiver configurado em config.js. */
+(function () {
+  'use strict';
+
+  var cfg = window.DM_CONFIG || {};
+  var CLOUD = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && window.supabase.createClient);
+  var sb = CLOUD ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  }) : null;
+  var Calc = window.DMCalc;
+
+  var appEl = document.getElementById('view');
+  var printEl = document.getElementById('print-sheet');
+  var toastEl = document.getElementById('toast');
+  var dialogEl = document.getElementById('dialogs');
+  var headerUser = document.getElementById('header-user');
+
+  var LS_KEY = 'dm-comex:v1';
+  var SEED_KEY = 'dm-comex:seeded';
+  var MIGRATED_KEY = 'dm-comex:migrated';
+  var STATUS = { rascunho: 'Rascunho', enviada: 'Enviada', aprovada: 'Aprovada', perdida: 'Perdida' };
+
+  var state = {
+    user: null,
+    list: [],
+    neg: null,
+    dirty: false,
+    rev: 0,
+    saveTimer: null,
+    afterLogin: null
+  };
+
+  var token = 0;
+  var loadSeq = 0;
+
+  var ICON = {
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6M14 11v6"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>',
+    print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    dots: '<span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>'
+  };
+
+  /* =====================================================================
+     utilidades
+     ===================================================================== */
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  function byId(id) { return document.getElementById(id); }
+
+  function newId() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function todayISO() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  function fmtDate(v) {
+    if (!v) return '—';
+    var s = String(v);
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    var d = new Date(s);
+    if (isNaN(d)) return s;
+    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+  }
+
+  function msg(e) {
+    if (!e) return 'erro desconhecido';
+    return e.message || e.error_description || String(e);
+  }
+
+  function safeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* modo privado */ } }
+
+  function toast(text, isError) {
+    toastEl.textContent = text;
+    toastEl.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { toastEl.className = 'toast' + (isError ? ' error' : ''); }, 3200);
+  }
+
+  function downloadJson(name, negotiations) {
+    var payload = {
+      app: 'dm-comex',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      negotiations: negotiations
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+  }
+
+  /* =====================================================================
+     modelo
+     ===================================================================== */
+
+  function normalizeNeg(raw) {
+    var n = Object.assign({}, raw);
+    n.id = n.id || newId();
+    n.titulo = n.titulo || 'Negociação sem título';
+    n.cliente = n.cliente || '';
+    n.referencia = n.referencia || '';
+    n.data = n.data || todayISO();
+    n.status = STATUS[n.status] ? n.status : 'rascunho';
+
+    var pl = n.payload && typeof n.payload === 'object' ? n.payload : {};
+    var params = Object.assign({}, Calc.DEFAULTS, pl.params || {});
+    var legacyFreight = params.frete;
+    delete params.frete;
+
+    var itens = (Array.isArray(pl.itens) ? pl.itens : []).map(function (it) {
+      return {
+        cod: it.cod == null ? '' : String(it.cod),
+        nome: it.nome == null ? '' : String(it.nome),
+        qtd: it.qtd == null ? 0 : it.qtd,
+        fob: it.fob == null ? 0 : it.fob,
+        cbm: it.cbm == null ? 0 : it.cbm,
+        kg: it.kg == null ? 0 : it.kg
+      };
+    });
+
+    var despesas = Array.isArray(pl.despesas) && pl.despesas.length
+      ? pl.despesas
+      : clone(Calc.DEFAULT_EXPENSES);
+
+    despesas = despesas.map(function (e) {
+      var out = {
+        id: e.id || newId(),
+        nome: e.nome != null ? e.nome : (e.n || 'Despesa'),
+        v: e.v == null ? 0 : e.v,
+        cur: e.cur === 'USD' ? 'USD' : 'BRL',
+        crit: ['FOB', 'CBM', 'PESO', 'QTD'].indexOf(e.crit) >= 0 ? e.crit : 'CBM',
+        kind: e.kind || null
+      };
+      if (e.calc || /\(do par[âa]metro\)/i.test(out.nome)) {
+        out.id = 'frete';
+        out.nome = 'Frete internacional';
+        out.v = e.v != null ? e.v : (legacyFreight != null ? legacyFreight : 5500);
+        out.cur = 'USD';
+        out.crit = e.crit || 'CBM';
+        out.kind = 'frete';
+      }
+      if (!out.kind && /siscomex/i.test(out.nome)) out.kind = 'siscomex';
+      return out;
+    });
+
+    if (!despesas.some(function (e) { return e.kind === 'frete'; })) {
+      var f = Calc.DEFAULT_EXPENSES.filter(function (e) { return e.kind === 'frete'; })[0];
+      despesas.unshift({
+        id: 'frete',
+        nome: f.nome,
+        v: legacyFreight != null ? legacyFreight : f.v,
+        cur: f.cur,
+        crit: f.crit,
+        kind: 'frete'
+      });
+    }
+
+    n.payload = { params: params, itens: itens, despesas: despesas };
+    n.itens_count = itens.length;
+    n.total_venda = Calc.num(n.total_venda);
+    n.created_at = n.created_at || new Date().toISOString();
+    n.updated_at = n.updated_at || n.created_at;
+    return n;
+  }
+
+  function makeNeg(o, itens) {
+    o = o || {};
+    var now = new Date().toISOString();
+    return normalizeNeg({
+      id: newId(),
+      titulo: o.titulo || 'Nova negociação',
+      cliente: o.cliente || '',
+      referencia: o.referencia || '',
+      data: o.data || todayISO(),
+      status: o.status || 'rascunho',
+      payload: {
+        params: Object.assign({}, Calc.DEFAULTS, o.params || {}),
+        itens: itens || [],
+        despesas: clone(Calc.DEFAULT_EXPENSES)
+      },
+      itens_count: itens ? itens.length : 0,
+      total_venda: 0,
+      created_at: now,
+      updated_at: now
+    });
+  }
+
+  function metaOf(n) {
+    return {
+      id: n.id,
+      titulo: n.titulo,
+      cliente: n.cliente,
+      referencia: n.referencia,
+      data: n.data,
+      status: n.status,
+      itens_count: n.itens_count || 0,
+      total_venda: n.total_venda || 0,
+      created_at: n.created_at,
+      updated_at: n.updated_at
+    };
+  }
+
+  function rowOf(n) {
+    return {
+      titulo: n.titulo,
+      cliente: n.cliente || null,
+      referencia: n.referencia || null,
+      data: n.data || null,
+      status: n.status,
+      itens_count: n.itens_count || 0,
+      total_venda: n.total_venda || 0,
+      payload: n.payload
+    };
+  }
+
+  /* =====================================================================
+     armazenamento: local e Supabase
+     ===================================================================== */
+
+  function localAll() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      return Array.isArray(data.negotiations) ? data.negotiations : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function localWrite(list) {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({ version: 1, negotiations: list }));
+    } catch (e) {
+      throw new Error('O navegador recusou salvar (armazenamento cheio ou modo privado). Exporte um backup.');
+    }
+  }
+
+  async function listNegs() {
+    if (!CLOUD) {
+      return localAll()
+        .map(metaOf)
+        .sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); });
+    }
+    var res = await sb.from('negotiations')
+      .select('id,titulo,cliente,referencia,data,status,itens_count,total_venda,created_at,updated_at')
+      .order('updated_at', { ascending: false });
+    if (res.error) throw res.error;
+    return res.data || [];
+  }
+
+  async function getNeg(id) {
+    if (!CLOUD) {
+      var found = localAll().filter(function (n) { return n.id === id; })[0];
+      return found ? normalizeNeg(found) : null;
+    }
+    var res = await sb.from('negotiations').select('*').eq('id', id).maybeSingle();
+    if (res.error) throw res.error;
+    return res.data ? normalizeNeg(res.data) : null;
+  }
+
+  async function createNeg(n) {
+    var doc = normalizeNeg(n);
+    if (!CLOUD) {
+      var list = localAll();
+      list.unshift(clone(doc));
+      localWrite(list);
+      return doc;
+    }
+    var res = await sb.from('negotiations')
+      .insert(Object.assign({ id: doc.id }, rowOf(doc)))
+      .select()
+      .single();
+    if (res.error) throw res.error;
+    return normalizeNeg(res.data);
+  }
+
+  async function updateNeg(n) {
+    var doc = normalizeNeg(n);
+    if (!CLOUD) {
+      var list = localAll();
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) if (list[i].id === doc.id) { idx = i; break; }
+      doc.updated_at = new Date().toISOString();
+      if (idx >= 0) list[idx] = clone(doc); else list.unshift(clone(doc));
+      localWrite(list);
+      return doc;
+    }
+    doc.updated_at = new Date().toISOString();
+    var res = await sb.from('negotiations')
+      .update(rowOf(doc))
+      .eq('id', doc.id)
+      .select()
+      .single();
+    if (res.error) throw res.error;
+    return normalizeNeg(res.data);
+  }
+
+  async function deleteNeg(id) {
+    if (!CLOUD) {
+      localWrite(localAll().filter(function (n) { return n.id !== id; }));
+      return;
+    }
+    var res = await sb.from('negotiations').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function exportAll() {
+    try {
+      var all;
+      if (CLOUD) {
+        var res = await sb.from('negotiations').select('*').order('updated_at', { ascending: false });
+        if (res.error) throw res.error;
+        all = (res.data || []).map(normalizeNeg);
+      } else {
+        all = localAll().map(normalizeNeg);
+      }
+      downloadJson('dm-comex-negociacoes-' + todayISO() + '.json', all);
+      toast(all.length + ' negociação(ões) exportada(s).');
+    } catch (e) {
+      toast('Exportação falhou: ' + msg(e), true);
+    }
+  }
+
+  async function importFile(file) {
+    if (!file) return;
+    try {
+      var text = await file.text();
+      var data = JSON.parse(text);
+      var arr = Array.isArray(data) ? data : (Array.isArray(data.negotiations) ? data.negotiations : [data]);
+      var count = 0;
+      for (var i = 0; i < arr.length; i++) {
+        var raw = arr[i];
+        if (!raw || typeof raw !== 'object') continue;
+        var n = normalizeNeg(raw);
+        n.id = newId();
+        n.created_at = n.updated_at = new Date().toISOString();
+        await createNeg(n);
+        count++;
+      }
+      if (!count) throw new Error('nenhuma negociação válida no arquivo.');
+      toast(count + ' negociação(ões) importada(s).');
+      if (location.hash.indexOf('#/n/') === 0) location.hash = '#/';
+      else await loadList();
+    } catch (e) {
+      toast('Importação falhou: ' + msg(e), true);
+    }
+  }
+
+  /* =====================================================================
+     autenticação
+     ===================================================================== */
+
+  async function signIn(email, password) {
+    var res = await sb.auth.signInWithPassword({ email: email, password: password });
+    if (res.error) throw res.error;
+    state.user = res.data.user;
+    state.list = [];
+    paintHeaderUser();
+    var target = state.afterLogin || '#/';
+    state.afterLogin = null;
+    var before = location.hash;
+    location.hash = target;
+    if (location.hash === before) route();
+  }
+
+  async function signOut() {
+    try { await flushSave(); } catch (e) { /* já avisado */ }
+    try { await sb.auth.signOut(); } catch (e) { /* ignora */ }
+    state.user = null;
+    state.neg = null;
+    state.list = [];
+    state.dirty = false;
+    paintHeaderUser();
+    location.hash = '#/';
+    renderLogin();
+  }
+
+  function paintHeaderUser() {
+    if (!headerUser) return;
+    if (!CLOUD) {
+      headerUser.innerHTML = '<span class="mode-chip" title="Os dados ficam salvos neste navegador">Modo local</span>';
+      return;
+    }
+    if (state.user) {
+      headerUser.innerHTML =
+        '<span class="user-chip" title="' + esc(state.user.email || '') + '">' + esc(state.user.email || '') + '</span>' +
+        '<button type="button" class="link-btn" data-act="logout">Sair</button>';
+    } else {
+      headerUser.innerHTML = '';
+    }
+  }
+
+  /* =====================================================================
+     autosave
+     ===================================================================== */
+
+  function setSaveState(kind) {
+    var el = byId('save-state');
+    if (!el) return;
+    el.className = 'save-state' + (kind === 'pending' ? ' pending' : kind === 'error' ? ' error' : '');
+    el.textContent = kind === 'pending' ? 'Salvando…' : kind === 'error' ? 'Falha ao salvar' : 'Salvo';
+  }
+
+  function scheduleSave() {
+    state.dirty = true;
+    state.rev++;
+    setSaveState('pending');
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(function () {
+      state.saveTimer = null;
+      saveNow().catch(function () { /* erro já avisado */ });
+    }, 700);
+  }
+
+  var saveBusy = false;
+  var saveWaiters = [];
+
+  function saveNow() {
+    if (!state.neg) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      saveWaiters.push({ resolve: resolve, reject: reject });
+      drainSave();
+    });
+  }
+
+  /* Serializa os salvamentos: uma edição durante um envio em andamento entra
+     na fila e grava o estado mais recente, evitando respostas fora de ordem. */
+  async function drainSave() {
+    if (saveBusy) return;
+    saveBusy = true;
+    try {
+      while (saveWaiters.length) {
+        var batch = saveWaiters;
+        saveWaiters = [];
+        var neg = state.neg;
+        if (neg) {
+          var rev = state.rev;
+          var snapshot = clone(neg);
+          var saved = await updateNeg(snapshot);
+          if (state.neg && state.neg.id === snapshot.id) {
+            state.neg.updated_at = saved.updated_at || snapshot.updated_at;
+            if (state.rev === rev) {
+              state.dirty = false;
+              setSaveState('saved');
+            }
+          }
+        }
+        batch.forEach(function (w) { w.resolve(); });
+      }
+    } catch (e) {
+      var failed = saveWaiters;
+      saveWaiters = [];
+      failed.forEach(function (w) { w.reject(e); });
+      setSaveState('error');
+      toast('Não foi possível salvar: ' + msg(e), true);
+    } finally {
+      saveBusy = false;
+    }
+  }
+
+  function flushSave() {
+    if (!state.neg) return Promise.resolve();
+    clearTimeout(state.saveTimer);
+    state.saveTimer = null;
+    if (!state.dirty && !saveBusy) return Promise.resolve();
+    return saveNow();
+  }
+
+  /* =====================================================================
+     telas
+     ===================================================================== */
+
+  function renderLogin() {
+    token++;
+    state.neg = null;
+    state.dirty = false;
+    document.title = 'Entrar · DM Comex';
+    appEl.innerHTML =
+      '<div class="auth-wrap">' +
+        '<form class="auth-card" id="login-form" novalidate>' +
+          '<span class="logo">' + ICON.dots + '<span class="logo-word">DM COMEX</span></span>' +
+          '<h1>Acesse sua conta</h1>' +
+          '<p class="auth-sub">Entre para ver e editar as negociações da equipe.</p>' +
+          '<div class="auth-form">' +
+            '<div class="auth-field"><label for="login-email">E-mail</label>' +
+              '<div class="control"><input id="login-email" type="email" autocomplete="username" spellcheck="false" required></div></div>' +
+            '<div class="auth-field"><label for="login-pass">Senha</label>' +
+              '<div class="control"><input id="login-pass" type="password" autocomplete="current-password" required></div></div>' +
+            '<p class="auth-error" id="login-error" role="alert" hidden></p>' +
+            '<button class="btn-primary btn-block" type="submit">Entrar</button>' +
+          '</div>' +
+          '<p class="auth-note">As contas são criadas pelo administrador no painel do Supabase.</p>' +
+        '</form>' +
+      '</div>';
+  }
+
+  async function handleLoginSubmit(ev) {
+    ev.preventDefault();
+    var emailEl = byId('login-email');
+    var passEl = byId('login-pass');
+    var errEl = byId('login-error');
+    var btn = ev.target.querySelector('button[type="submit"]');
+    if (!emailEl.value || !passEl.value) {
+      errEl.textContent = 'Informe e-mail e senha.';
+      errEl.hidden = false;
+      return;
+    }
+    errEl.hidden = true;
+    btn.disabled = true;
+    var label = btn.textContent;
+    btn.textContent = 'Entrando…';
+    try {
+      await signIn(emailEl.value.trim(), passEl.value);
+    } catch (e) {
+      errEl.textContent = /invalid/i.test(msg(e)) ? 'E-mail ou senha inválidos.' : msg(e);
+      errEl.hidden = false;
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  function statusPill(status) {
+    var s = STATUS[status] ? status : 'rascunho';
+    return '<span class="pill pill--' + s + '">' + STATUS[s] + '</span>';
+  }
+
+  function negCard(n) {
+    var sale = Calc.num(n.total_venda) > 0 ? Calc.brl(n.total_venda) : '—';
+    return '<article class="neg-card">' +
+      '<a class="neg-card-hit" href="#/n/' + encodeURIComponent(n.id) + '" aria-label="Abrir ' + esc(n.titulo) + '"></a>' +
+      '<div class="neg-card-top">' + statusPill(n.status) + '<span class="neg-date">' + fmtDate(n.updated_at) + '</span></div>' +
+      '<div>' +
+        '<h3>' + esc(n.titulo) + '</h3>' +
+        '<p class="neg-client">' + esc(n.cliente || 'Sem cliente') + '</p>' +
+      '</div>' +
+      '<dl class="neg-figures">' +
+        '<div><dt>Itens</dt><dd>' + Calc.int(n.itens_count || 0) + '</dd></div>' +
+        '<div><dt>Total de venda</dt><dd>' + sale + '</dd></div>' +
+      '</dl>' +
+      '<div class="neg-card-foot">' +
+        '<span class="neg-ref">' + esc(n.referencia || 'Sem referência') + '</span>' +
+        '<div class="icon-actions">' +
+          '<button type="button" class="icon-btn" data-act="duplicate" data-id="' + esc(n.id) + '" title="Duplicar" aria-label="Duplicar ' + esc(n.titulo) + '">' + ICON.copy + '</button>' +
+          '<button type="button" class="icon-btn danger" data-act="delete" data-id="' + esc(n.id) + '" title="Excluir" aria-label="Excluir ' + esc(n.titulo) + '">' + ICON.trash + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderList() {
+    token++;
+    state.neg = null;
+    state.dirty = false;
+    document.title = 'DM Comex · Gestão de importação';
+    paintHeaderUser();
+
+    var n = state.list.length;
+    var cards = state.list.map(negCard).join('');
+    var localCount = CLOUD ? localAll().length : 0;
+    var showMigrate = CLOUD && !safeGet(MIGRATED_KEY) && localCount > 0;
+    var body = cards
+      ? '<div class="neg-grid">' + cards + '</div>'
+      : '<div class="card empty-card">' + ICON.dots +
+          '<h3>Nenhuma negociação ainda</h3>' +
+          '<p>Cadastre a primeira negociação, adicione os itens e acompanhe custo, preço e comissão em um só lugar.</p>' +
+          '<div class="empty-actions">' +
+            '<button type="button" class="btn-primary" data-act="nova">Nova negociação</button>' +
+            '<button type="button" class="btn-ghost" data-act="seed">Carregar exemplo</button>' +
+          '</div>' +
+        '</div>';
+
+    appEl.innerHTML =
+      '<section class="hero no-print">' +
+        '<div class="wrap hero-inner">' +
+          '<div>' +
+            '<p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>DM Comex · Importação</p>' +
+            '<h1>Negociações de importação</h1>' +
+            '<p class="lede">Cadastre cada negociação, adicione quantos itens quiser e mantenha custo, preço e comissão sempre atualizados.</p>' +
+          '</div>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn-primary" data-act="nova">' + ICON.plus + ' Nova negociação</button>' +
+            '<div class="hero-actions-row">' +
+              '<button type="button" class="btn-ghost" data-act="export-all">' + ICON.download + ' Exportar</button>' +
+              '<label class="btn-ghost">' + ICON.upload + ' Importar' +
+                '<input type="file" accept=".json,application/json" data-import hidden>' +
+              '</label>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<main class="wrap">' +
+        (CLOUD ? '' : '<div class="local-banner"><strong>Modo local:</strong> as negociações ficam salvas apenas neste navegador. Use <strong>Exportar</strong> para backup. Para compartilhar com a equipe, configure o Supabase em <code>config.js</code>.</div>') +
+        (showMigrate ? '<div class="local-banner"><strong>' + localCount + (localCount === 1 ? ' negociação salva' : ' negociações salvas') + '</strong> neste navegador em modo local. <button type="button" class="banner-btn" data-act="migrate-local">Importar para a nuvem</button></div>' : '') +
+        '<div class="list-head"><h2>Suas negociações</h2><span class="list-count" id="list-count">' + n + (n === 1 ? ' negociação' : ' negociações') + '</span></div>' +
+        body +
+      '</main>';
+  }
+
+  function renderListError(err) {
+    token++;
+    state.neg = null;
+    appEl.innerHTML =
+      '<main class="wrap" style="padding-top:28px">' +
+        '<div class="card error-card">' +
+          '<h3>Não foi possível carregar as negociações</h3>' +
+          '<p>' + esc(msg(err)) + '</p>' +
+          '<div class="empty-actions" style="justify-content:flex-start">' +
+            '<button type="button" class="btn-primary" data-act="retry">Tentar de novo</button>' +
+          '</div>' +
+        '</div>' +
+      '</main>';
+  }
+
+  async function loadList() {
+    var seq = ++loadSeq;
+    var tk = ++token;
+    appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando negociações…</div></main>';
+    try {
+      var list = await listNegs();
+
+      if (!CLOUD && list.length === 0 && !safeGet(SEED_KEY)) {
+        await createNeg(makeNeg({
+          titulo: Calc.EXAMPLE.titulo,
+          cliente: Calc.EXAMPLE.cliente,
+          referencia: Calc.EXAMPLE.referencia,
+          data: todayISO()
+        }, clone(Calc.EXAMPLE.itens)));
+        safeSet(SEED_KEY, '1');
+        list = await listNegs();
+      }
+
+      if (seq !== loadSeq || tk !== token) return;
+      state.list = list;
+      renderList();
+    } catch (e) {
+      if (seq !== loadSeq || tk !== token) return;
+      renderListError(e);
+    }
+  }
+
+  /* =====================================================================
+     editor
+     ===================================================================== */
+
+  function paramField(key, label, unit, value) {
+    var v = key === 'margem' && !Calc.num(value) ? '' : value;
+    var ph = key === 'margem' ? ' placeholder="0"' : '';
+    return '<div class="field">' +
+      '<label for="p-' + key + '">' + label + '</label>' +
+      '<div class="control">' +
+        '<input id="p-' + key + '" type="number" step="any" inputmode="decimal" data-k="' + key + '" value="' + esc(v) + '"' + ph + '>' +
+        (unit ? '<span class="unit">' + unit + '</span>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function paramsSection(p) {
+    return '<section class="card section">' +
+      '<div class="section-head">' +
+        '<div><h2>Parâmetros</h2><p>Câmbio, tributos e comissão aplicados a esta negociação.</p></div>' +
+      '</div>' +
+      '<div class="params-grid">' +
+        paramField('cambio', 'Câmbio USD/BRL', '', p.cambio) +
+        paramField('cont', 'Contêineres', '', p.cont) +
+        paramField('seguro', 'Seguro', 'US$', p.seguro) +
+        paramField('ii', 'II', '%', p.ii) +
+        paramField('ipi', 'IPI', '%', p.ipi) +
+        paramField('pis', 'PIS', '%', p.pis) +
+        paramField('cofins', 'COFINS', '%', p.cofins) +
+        paramField('icms', 'ICMS', '%', p.icms) +
+        paramField('margem', 'Margem desejada', '%', p.margem) +
+        paramField('impv', 'Impostos s/ venda', '%', p.impv) +
+        paramField('dmpct', 'DM Comex', '%', p.dmpct) +
+        paramField('dmmin', 'DM Comex mínimo', 'R$', p.dmmin) +
+        '<div class="field">' +
+          '<label for="p-dm">DM Comex no preço de venda</label>' +
+          '<div class="control"><select id="p-dm" data-k="dm">' +
+            '<option value="1"' + (Calc.num(p.dm) === 1 ? ' selected' : '') + '>Com DM Comex</option>' +
+            '<option value="0"' + (Calc.num(p.dm) !== 1 ? ' selected' : '') + '>Sem DM Comex</option>' +
+          '</select></div>' +
+        '</div>' +
+      '</div>' +
+      '<p class="note">Os custos aparecem sem e com a comissão da DM Comex. O campo <strong>DM Comex no preço de venda</strong> define se o preço parte do custo líquido com ou sem a comissão.</p>' +
+    '</section>';
+  }
+
+  function itemRow(it, i) {
+    return '<tr>' +
+      '<td><input class="cell t narrow" data-i="' + i + '" data-f="cod" value="' + esc(it.cod) + '" placeholder="Código"></td>' +
+      '<td><input class="cell t" data-i="' + i + '" data-f="nome" value="' + esc(it.nome) + '" placeholder="Descrição do produto"></td>' +
+      '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="qtd" value="' + esc(it.qtd) + '"></td>' +
+      '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="fob" value="' + esc(it.fob) + '"></td>' +
+      '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '"></td>' +
+      '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '"></td>' +
+      '<td class="actions-col"><button type="button" class="row-del" data-act="del-item" data-i="' + i + '" title="Remover item" aria-label="Remover item">' + ICON.trash + '</button></td>' +
+    '</tr>';
+  }
+
+  function itemsSection(n) {
+    return '<section class="card section">' +
+      '<div class="section-head">' +
+        '<div class="section-title-row"><h2>Produtos da proforma</h2><span class="count-badge" id="items-count">' + n.payload.itens.length + '</span></div>' +
+        '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-item">' + ICON.plus + ' Adicionar item</button></div>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="min-items">' +
+        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th></th></tr></thead>' +
+        '<tbody id="tbody-items">' + n.payload.itens.map(itemRow).join('') + '</tbody>' +
+      '</table></div>' +
+      '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
+      '<p class="note">FOB em dólar por unidade. CBM e peso bruto também por unidade — o cálculo multiplica pela quantidade e rateia as despesas.</p>' +
+    '</section>';
+  }
+
+  function expenseRow(e, i) {
+    var fixed = e.kind === 'frete' || e.kind === 'siscomex';
+    return '<tr>' +
+      '<td><input class="cell t" data-e="' + i + '" data-f="nome" value="' + esc(e.nome) + '" placeholder="Despesa"></td>' +
+      '<td><input class="cell" type="number" step="any" inputmode="decimal" data-e="' + i + '" data-f="v" value="' + esc(e.v) + '"></td>' +
+      '<td><select class="cell sel" data-e="' + i + '" data-f="cur" aria-label="Moeda">' +
+        '<option value="BRL"' + (e.cur !== 'USD' ? ' selected' : '') + '>BRL</option>' +
+        '<option value="USD"' + (e.cur === 'USD' ? ' selected' : '') + '>USD</option>' +
+      '</select></td>' +
+      '<td class="num" data-et="' + i + '">—</td>' +
+      '<td><select class="cell sel" data-e="' + i + '" data-f="crit" aria-label="Rateio">' +
+        ['FOB', 'CBM', 'PESO', 'QTD'].map(function (k) {
+          return '<option value="' + k + '"' + (e.crit === k ? ' selected' : '') + '>' + k + '</option>';
+        }).join('') +
+      '</select></td>' +
+      '<td class="actions-col">' + (fixed
+        ? '<span class="row-lock" title="Linha fixa do cálculo">' + ICON.lock + '</span>'
+        : '<button type="button" class="row-del" data-act="del-exp" data-i="' + i + '" title="Remover despesa" aria-label="Remover despesa">' + ICON.trash + '</button>') +
+      '</td>' +
+    '</tr>';
+  }
+
+  function expensesSection(n) {
+    return '<section class="card section">' +
+      '<div class="section-head">' +
+        '<div><h2>Despesas de nacionalização</h2><p>Todos os valores são editáveis, inclusive o frete internacional.</p></div>' +
+        '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-exp">' + ICON.plus + ' Adicionar despesa</button></div>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="min-exp">' +
+        '<thead><tr><th>Despesa</th><th>Valor</th><th>Moeda</th><th>Total (R$)</th><th>Rateio por</th><th></th></tr></thead>' +
+        '<tbody id="tbody-exps">' + n.payload.despesas.map(expenseRow).join('') + '</tbody>' +
+      '</table></div>' +
+      '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
+      '<p class="note">Rateio: <strong>FOB</strong> = valor da mercadoria · <strong>CBM</strong> = volume · <strong>PESO</strong> = peso bruto · <strong>QTD</strong> = quantidade. Frete e Siscomex são linhas fixas do modelo — os valores podem ser alterados, mas as linhas não são removidas.</p>' +
+    '</section>';
+  }
+
+  function renderEditor() {
+    token++;
+    var n = state.neg;
+    document.title = n.titulo + ' · DM Comex';
+    paintHeaderUser();
+
+    appEl.innerHTML =
+      '<div class="wrap">' +
+        '<div class="editor-top no-print">' +
+          '<div class="editor-left">' +
+            '<a class="back-link" href="#/">' + ICON.back + ' Negociações</a>' +
+            '<span class="save-state" id="save-state">Salvo</span>' +
+          '</div>' +
+          '<div class="editor-actions">' +
+            '<button type="button" class="btn-ghost btn-sm" data-act="export-one">' + ICON.download + ' Exportar</button>' +
+            '<button type="button" class="btn-ghost btn-sm" data-act="duplicate" data-id="' + esc(n.id) + '">' + ICON.copy + ' Duplicar</button>' +
+            '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir</button>' +
+            '<button type="button" class="btn-ghost btn-sm btn-danger" data-act="delete" data-id="' + esc(n.id) + '">' + ICON.trash + ' Excluir</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<section class="card neg-head">' +
+          '<p class="eyebrow">Negociação</p>' +
+          '<input class="title-input" data-meta="titulo" value="' + esc(n.titulo) + '" aria-label="Título da negociação" placeholder="Nome da negociação">' +
+          '<div class="meta-grid">' +
+            '<label>Cliente<input data-meta="cliente" value="' + esc(n.cliente) + '" placeholder="Cliente"></label>' +
+            '<label>Referência / PI<input data-meta="referencia" value="' + esc(n.referencia) + '" placeholder="Ex.: MT-A261116"></label>' +
+            '<label>Data<input type="date" data-meta="data" value="' + esc(n.data) + '"></label>' +
+            '<label>Status<select data-meta="status">' +
+              Object.keys(STATUS).map(function (k) {
+                return '<option value="' + k + '"' + (n.status === k ? ' selected' : '') + '>' + STATUS[k] + '</option>';
+              }).join('') +
+            '</select></label>' +
+          '</div>' +
+        '</section>' +
+
+        '<div class="kpis">' +
+          '<div class="kpi"><p>Custo de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
+          '<div class="kpi kpi--dark"><p>Total de venda</p><strong id="kpi-venda">—</strong><span id="kpi-venda-hint">informe a margem desejada</span></div>' +
+          '<div class="kpi"><p>Lucro bruto</p><strong id="kpi-lucro">—</strong><span id="kpi-lucro-hint">—</span></div>' +
+        '</div>' +
+
+        paramsSection(n.payload.params) +
+        itemsSection(n) +
+        expensesSection(n) +
+
+        '<section class="card section">' +
+          '<div class="section-head">' +
+            '<div><h2>Resultado por produto</h2><p>Custos em reais, com rateio das despesas por FOB, CBM, peso ou quantidade.</p></div>' +
+          '</div>' +
+          '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
+          '<p class="note" id="dm-note"></p>' +
+          '<p class="warn" id="vol-note" hidden></p>' +
+        '</section>' +
+
+        '<section class="card section">' +
+          '<div class="section-head">' +
+            '<div><h2>Proposta para o cliente</h2><p>Preço unitário e total por item, prontos para enviar.</p></div>' +
+            '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
+          '</div>' +
+          '<div class="table-wrap"><table class="min-prop" id="tprop"></table></div>' +
+          '<div class="proposal-total"><span>Total da proposta</span><strong id="prop-total">—</strong></div>' +
+          '<p class="proposal-hint" id="margin-hint" hidden>Informe a margem desejada nos parâmetros para calcular os preços.</p>' +
+        '</section>' +
+      '</div>';
+
+    calcAndPaint();
+    setSaveState('saved');
+  }
+
+  async function openNeg(id) {
+    var tk = ++token;
+    appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Abrindo negociação…</div></main>';
+    try {
+      var neg = await getNeg(id);
+      if (tk !== token) return;
+      if (!neg) {
+        renderNotFound();
+        return;
+      }
+      state.neg = neg;
+      state.dirty = false;
+      state.rev = 0;
+      renderEditor();
+    } catch (e) {
+      if (tk !== token) return;
+      renderListError(e);
+    }
+  }
+
+  function renderNotFound() {
+    token++;
+    appEl.innerHTML =
+      '<main class="wrap" style="padding-top:28px">' +
+        '<div class="card error-card">' +
+          '<h3>Negociação não encontrada</h3>' +
+          '<p>Ela pode ter sido excluída por outra pessoa. Volte para a lista.</p>' +
+          '<div class="empty-actions" style="justify-content:flex-start">' +
+            '<a class="btn-primary" href="#/">Voltar para negociações</a>' +
+          '</div>' +
+        '</div>' +
+      '</main>';
+  }
+
+  /* =====================================================================
+     cálculo → tela
+     ===================================================================== */
+
+  function resultsTable(r) {
+    var head = '<thead><tr><th></th>' +
+      r.items.map(function (it) { return '<th>' + esc(it.cod || '—') + '</th>'; }).join('') +
+      '<th>Total</th></tr></thead>';
+
+    if (!r.items.length) {
+      return head + '<tbody><tr class="res-empty"><td colspan="2">Adicione itens para ver o resultado.</td></tr></tbody>';
+    }
+
+    var body = r.rows.map(function (row) {
+      var hide = !r.summary.hasMargin && row.hideNoMargin;
+      var cls = 'res-row' +
+        (row.strong ? ' res-row--strong' : '') +
+        (row.unit ? ' res-row--key' : '') +
+        (row.hideNoMargin && r.summary.hasMargin ? ' res-row--price' : '');
+      var f = row.integer ? Calc.int : Calc.brl;
+      var cells = row.values.map(function (v) {
+        return '<td>' + (hide ? '' : f(v)) + '</td>';
+      }).join('');
+      return '<tr class="' + cls + '"><td>' + esc(row.label) + '</td>' + cells +
+        '<td>' + (hide ? '' : f(row.total)) + '</td></tr>';
+    }).join('');
+
+    return head + '<tbody>' + body + '</tbody>';
+  }
+
+  function proposalTable(r) {
+    var head = '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr></thead>';
+    var rows = r.items.map(function (it, i) {
+      return '<tr>' +
+        '<td>' + esc(it.cod || '—') + '</td>' +
+        '<td>' + esc(it.nome || '') + '</td>' +
+        '<td>' + Calc.int(r.q[i]) + '</td>' +
+        '<td>' + (r.summary.hasMargin ? Calc.brl(r.unit.price[i]) : '') + '</td>' +
+        '<td>' + (r.summary.hasMargin ? Calc.brl(r.rows[16].values[i]) : '') + '</td>' +
+      '</tr>';
+    }).join('');
+
+    if (!r.items.length) rows = '<tr class="res-empty"><td colspan="5">Adicione itens para montar a proposta.</td></tr>';
+
+    rows += '<tr class="res-row--strong"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td>' +
+      '<td>' + (r.summary.hasMargin ? Calc.brl(r.summary.vendaTotal) : '') + '</td></tr>';
+
+    return head + '<tbody>' + rows + '</tbody>';
+  }
+
+  function paintPrint(r) {
+    var n = state.neg;
+    var rows = r.items.map(function (it, i) {
+      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
+        '<td>' + Calc.int(r.q[i]) + '</td>' +
+        '<td>' + (r.summary.hasMargin ? Calc.brl(r.unit.price[i]) : '—') + '</td>' +
+        '<td>' + (r.summary.hasMargin ? Calc.brl(r.rows[16].values[i]) : '—') + '</td></tr>';
+    }).join('');
+    if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
+    var total = r.summary.hasMargin ? Calc.brl(r.summary.vendaTotal) : '—';
+
+    printEl.innerHTML =
+      '<div class="print-head">' +
+        '<div class="print-brand"><span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>DM COMEX</div>' +
+        '<div class="print-head-right">Proposta comercial<br>' + fmtDate(n.data) + '</div>' +
+      '</div>' +
+      '<h1>' + esc(n.titulo) + '</h1>' +
+      '<p class="print-sub">' + esc(n.cliente || '') + (n.referencia ? ' · ' + esc(n.referencia) : '') + '</p>' +
+      '<table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Total</th></tr></thead>' +
+      '<tbody>' + rows +
+        '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td><td>' + total + '</td></tr>' +
+      '</tbody></table>' +
+      '<div class="print-total"><span>Total da proposta</span><strong>' + total + '</strong></div>' +
+      '<p class="print-fine">Valores em reais. Proposta estimada, sujeita às condições comerciais e tributárias vigentes na data de emissão.</p>';
+  }
+
+  function calcAndPaint() {
+    var n = state.neg;
+    if (!n) return;
+    var r = Calc.compute(n.payload);
+    var s = r.summary;
+
+    n.itens_count = s.itens;
+    n.total_venda = s.vendaTotal;
+
+    var kc = byId('kpi-custo');
+    var kv = byId('kpi-venda');
+    var kl = byId('kpi-lucro');
+    if (kc) kc.textContent = Calc.brl(s.custoTotal);
+    if (kv) kv.textContent = s.hasMargin ? Calc.brl(s.vendaTotal) : '—';
+    if (kl) kl.textContent = s.hasMargin ? Calc.brl(s.lucroTotal) : '—';
+    var kch = byId('kpi-custo-hint');
+    var kvh = byId('kpi-venda-hint');
+    var klh = byId('kpi-lucro-hint');
+    if (kch) kch.textContent = s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex';
+    if (kvh) kvh.textContent = s.hasMargin
+      ? Calc.int(s.itens) + (s.itens === 1 ? ' item' : ' itens') + ' · ' + Calc.brl(s.custoTotal) + ' de custo'
+      : 'informe a margem desejada';
+    if (klh) klh.textContent = s.hasMargin
+      ? 'margem de ' + Calc.dec(Calc.num(n.payload.params.margem), 2) + '%'
+      : '—';
+
+    var etCells = appEl.querySelectorAll('[data-et]');
+    for (var i = 0; i < etCells.length; i++) {
+      var idx = Number(etCells[i].getAttribute('data-et'));
+      if (r.expenseTotals[idx] != null) etCells[i].textContent = Calc.brl(r.expenseTotals[idx]);
+    }
+
+    var tres = byId('tres');
+    if (tres) tres.innerHTML = resultsTable(r);
+
+    var tprop = byId('tprop');
+    if (tprop) tprop.innerHTML = proposalTable(r);
+
+    var propTotal = byId('prop-total');
+    if (propTotal) propTotal.textContent = s.hasMargin ? Calc.brl(s.vendaTotal) : '—';
+
+    var hint = byId('margin-hint');
+    if (hint) hint.hidden = s.hasMargin;
+
+    var dmNote = byId('dm-note');
+    if (dmNote) {
+      dmNote.textContent = 'Comissão DM Comex: ' + Calc.dec(Calc.num(n.payload.params.dmpct), 2) +
+        '% do custo bruto = ' + Calc.brl(s.dmPercentual) + '; mínimo ' + Calc.brl(s.dmMinimo) +
+        '. Vale o maior: ' + Calc.brl(s.dmTotal) + '. Entra só como comissão, sem gerar crédito de imposto.';
+    }
+
+    var vol = byId('vol-note');
+    if (vol) {
+      if (s.volume > s.capacidade) {
+        vol.hidden = false;
+        vol.textContent = 'Atenção: volume total de ' + Calc.dec(s.volume, 1) + ' CBM acima da capacidade aproximada de ' +
+          Calc.int(s.capacidade) + ' CBM para ' + Calc.int(Calc.num(n.payload.params.cont)) + ' contêiner(es). Confirme se a carga cabe.';
+      } else {
+        vol.hidden = true;
+        vol.textContent = '';
+      }
+    }
+
+    var count = byId('items-count');
+    if (count) count.textContent = String(s.itens);
+
+    paintPrint(r);
+  }
+
+  /* =====================================================================
+     ações
+     ===================================================================== */
+
+  function applyField(t) {
+    var n = state.neg;
+    if (!n) return false;
+    var d = t.dataset || {};
+    if (Object.prototype.hasOwnProperty.call(d, 'k')) {
+      n.payload.params[d.k] = t.value;
+      return true;
+    }
+    if (Object.prototype.hasOwnProperty.call(d, 'i')) {
+      var item = n.payload.itens[Number(d.i)];
+      if (item) { item[d.f] = t.value; return true; }
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(d, 'e')) {
+      var ex = n.payload.despesas[Number(d.e)];
+      if (ex) { ex[d.f] = t.value; return true; }
+      return false;
+    }
+    if (d.meta) {
+      n[d.meta] = t.value;
+      return true;
+    }
+    return false;
+  }
+
+  function rerenderItems() {
+    var body = byId('tbody-items');
+    if (!body) return;
+    body.innerHTML = state.neg.payload.itens.map(itemRow).join('');
+    var count = byId('items-count');
+    if (count) count.textContent = String(state.neg.payload.itens.length);
+  }
+
+  function rerenderExpenses() {
+    var body = byId('tbody-exps');
+    if (!body) return;
+    body.innerHTML = state.neg.payload.despesas.map(expenseRow).join('');
+  }
+
+  function addItem() {
+    if (!state.neg) return;
+    state.neg.payload.itens.push({ cod: '', nome: '', qtd: 1, fob: 0, cbm: 0, kg: 0 });
+    rerenderItems();
+    calcAndPaint();
+    scheduleSave();
+    var rows = appEl.querySelectorAll('#tbody-items tr');
+    var last = rows[rows.length - 1];
+    if (last) {
+      var input = last.querySelector('input[data-f="cod"]');
+      if (input) input.focus();
+    }
+  }
+
+  function removeItem(index) {
+    if (!state.neg) return;
+    state.neg.payload.itens.splice(index, 1);
+    rerenderItems();
+    calcAndPaint();
+    scheduleSave();
+  }
+
+  function addExpense() {
+    if (!state.neg) return;
+    state.neg.payload.despesas.push({ id: newId(), nome: 'Nova despesa', v: 0, cur: 'BRL', crit: 'CBM', kind: null });
+    rerenderExpenses();
+    calcAndPaint();
+    scheduleSave();
+    var rows = appEl.querySelectorAll('#tbody-exps tr');
+    var last = rows[rows.length - 1];
+    if (last) {
+      var input = last.querySelector('input[data-f="nome"]');
+      if (input) { input.focus(); input.select(); }
+    }
+  }
+
+  function removeExpense(index) {
+    if (!state.neg) return;
+    var ex = state.neg.payload.despesas[index];
+    if (!ex) return;
+    if (ex.kind === 'frete' || ex.kind === 'siscomex') return;
+    state.neg.payload.despesas.splice(index, 1);
+    rerenderExpenses();
+    calcAndPaint();
+    scheduleSave();
+  }
+
+  function openNewDialog() {
+    dialogEl.innerHTML =
+      '<dialog>' +
+        '<form class="dialog-body" id="new-form" novalidate>' +
+          '<h2>Nova negociação</h2>' +
+          '<p class="dialog-sub">Identifique a negociação. Os parâmetros e as despesas padrão já vêm preenchidos e você pode ajustar tudo depois.</p>' +
+          '<div class="dialog-fields">' +
+            '<label>Título<input name="titulo" required value="Nova negociação" autocomplete="off"></label>' +
+            '<label>Cliente<input name="cliente" placeholder="Ex.: Canal da Obra" autocomplete="off"></label>' +
+            '<label>Referência / PI<input name="referencia" placeholder="Ex.: MT-A261116" autocomplete="off"></label>' +
+            '<label>Data<input type="date" name="data" value="' + todayISO() + '"></label>' +
+          '</div>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="submit" class="btn-primary">Criar negociação</button>' +
+          '</div>' +
+        '</form>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var form = d.querySelector('form');
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var btn = form.querySelector('button[type="submit"]');
+      var f = form.elements;
+      if (!String(f.titulo.value).trim()) {
+        f.titulo.value = 'Nova negociação';
+      }
+      btn.disabled = true;
+      btn.textContent = 'Criando…';
+      try {
+        var neg = makeNeg({
+          titulo: String(f.titulo.value).trim(),
+          cliente: String(f.cliente.value).trim(),
+          referencia: String(f.referencia.value).trim(),
+          data: f.data.value || todayISO()
+        }, [{ cod: '', nome: '', qtd: 1, fob: 0, cbm: 0, kg: 0 }]);
+        await createNeg(neg);
+        d.close();
+        toast('Negociação criada.');
+        location.hash = '#/n/' + encodeURIComponent(neg.id);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Criar negociação';
+        toast('Erro ao criar: ' + msg(e), true);
+      }
+    });
+    d.showModal();
+    var title = d.querySelector('input[name="titulo"]');
+    if (title) { title.focus(); title.select(); }
+  }
+
+  function confirmDialog(opts) {
+    return new Promise(function (resolve) {
+      dialogEl.innerHTML =
+        '<dialog>' +
+          '<div class="dialog-body">' +
+            '<h2>' + esc(opts.title) + '</h2>' +
+            '<p class="dialog-sub">' + esc(opts.message) + '</p>' +
+            '<div class="dialog-actions">' +
+              '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+              '<button type="button" class="btn-primary' + (opts.danger ? ' btn-danger-solid' : '') + '" data-ok>' + esc(opts.okLabel || 'Confirmar') + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</dialog>';
+      var d = dialogEl.querySelector('dialog');
+      var done = false;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        resolve(v);
+      }
+      d.querySelector('[data-cancel]').onclick = function () { finish(false); d.close(); };
+      d.querySelector('[data-ok]').onclick = function () { finish(true); d.close(); };
+      d.addEventListener('close', function () {
+        finish(false);
+        dialogEl.innerHTML = '';
+      });
+      d.showModal();
+    });
+  }
+
+  async function duplicateNeg(id) {
+    try {
+      if (state.neg && state.neg.id === id) await flushSave();
+      var src = await getNeg(id);
+      if (!src) throw new Error('negociação não encontrada.');
+      var copy = normalizeNeg(clone(src));
+      copy.id = newId();
+      copy.titulo = src.titulo + ' (cópia)';
+      copy.created_at = copy.updated_at = new Date().toISOString();
+      await createNeg(copy);
+      toast('Negociação duplicada.');
+      if (location.hash.indexOf('#/n/') === 0) {
+        location.hash = '#/n/' + encodeURIComponent(copy.id);
+        if (state.neg && state.neg.id === copy.id) openNeg(copy.id);
+      } else {
+        await loadList();
+      }
+    } catch (e) {
+      toast('Não foi possível duplicar: ' + msg(e), true);
+    }
+  }
+
+  async function removeNeg(id) {
+    var known = state.neg && state.neg.id === id ? state.neg : null;
+    if (!known) {
+      for (var i = 0; i < state.list.length; i++) if (state.list[i].id === id) known = state.list[i];
+    }
+    var ok = await confirmDialog({
+      title: 'Excluir negociação',
+      message: '“' + (known ? known.titulo : 'esta negociação') + '” será removida definitivamente. Essa ação não pode ser desfeita.',
+      okLabel: 'Excluir',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      if (state.neg && state.neg.id === id) {
+        state.neg = null;
+        state.dirty = false;
+      }
+      await deleteNeg(id);
+      toast('Negociação excluída.');
+      if (location.hash.indexOf('#/n/') === 0) {
+        location.hash = '#/';
+      } else {
+        await loadList();
+      }
+    } catch (e) {
+      toast('Não foi possível excluir: ' + msg(e), true);
+    }
+  }
+
+  function exportOne() {
+    if (!state.neg) return;
+    downloadJson('dm-comex-' + (state.neg.referencia || state.neg.titulo || 'negociacao')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + todayISO() + '.json',
+      [normalizeNeg(state.neg)]);
+    toast('Negociação exportada.');
+  }
+
+  async function seedExample() {
+    try {
+      var n = makeNeg({
+        titulo: Calc.EXAMPLE.titulo,
+        cliente: Calc.EXAMPLE.cliente,
+        referencia: Calc.EXAMPLE.referencia,
+        data: todayISO()
+      }, clone(Calc.EXAMPLE.itens));
+      await createNeg(n);
+      safeSet(SEED_KEY, '1');
+      toast('Exemplo carregado. Ajuste a margem para ver os preços.');
+      location.hash = '#/n/' + encodeURIComponent(n.id);
+    } catch (e) {
+      toast('Não foi possível carregar o exemplo: ' + msg(e), true);
+    }
+  }
+
+  async function migrateLocal() {
+    try {
+      var all = localAll();
+      if (!all.length) return;
+      var count = 0;
+      for (var i = 0; i < all.length; i++) {
+        var n = normalizeNeg(clone(all[i]));
+        n.id = newId();
+        n.created_at = n.updated_at = new Date().toISOString();
+        await createNeg(n);
+        count++;
+      }
+      safeSet(MIGRATED_KEY, '1');
+      toast(count + ' negociação(ões) importada(s) deste navegador.');
+      await loadList();
+    } catch (e) {
+      toast('Importação falhou: ' + msg(e), true);
+    }
+  }
+
+  /* =====================================================================
+     eventos
+     ===================================================================== */
+
+  appEl.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (!state.neg || !t || !t.dataset) return;
+    if (!applyField(t)) return;
+    calcAndPaint();
+    scheduleSave();
+  });
+
+  appEl.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!t) return;
+
+    if (t.hasAttribute && t.hasAttribute('data-import')) {
+      var file = t.files && t.files[0];
+      t.value = '';
+      importFile(file);
+      return;
+    }
+
+    if (!state.neg || !t.dataset) return;
+    if (applyField(t)) {
+      calcAndPaint();
+      scheduleSave();
+      saveNow().catch(function () { /* erro já avisado */ });
+    }
+  });
+
+  appEl.addEventListener('submit', function (ev) {
+    if (ev.target && ev.target.id === 'login-form') handleLoginSubmit(ev);
+  });
+
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!el) return;
+    var act = el.getAttribute('data-act');
+
+    if (act === 'nova') { ev.preventDefault(); openNewDialog(); }
+    else if (act === 'logout') { ev.preventDefault(); signOut(); }
+    else if (act === 'retry') { ev.preventDefault(); loadList(); }
+    else if (act === 'seed') { ev.preventDefault(); seedExample(); }
+    else if (act === 'migrate-local') { ev.preventDefault(); migrateLocal(); }
+    else if (act === 'export-all') { ev.preventDefault(); exportAll(); }
+    else if (act === 'export-one') { ev.preventDefault(); exportOne(); }
+    else if (act === 'print') { ev.preventDefault(); window.print(); }
+    else if (act === 'add-item') { ev.preventDefault(); addItem(); }
+    else if (act === 'add-exp') { ev.preventDefault(); addExpense(); }
+    else if (act === 'del-item') { ev.preventDefault(); removeItem(Number(el.getAttribute('data-i'))); }
+    else if (act === 'del-exp') { ev.preventDefault(); removeExpense(Number(el.getAttribute('data-i'))); }
+    else if (act === 'duplicate') { ev.preventDefault(); duplicateNeg(el.getAttribute('data-id')); }
+    else if (act === 'delete') { ev.preventDefault(); removeNeg(el.getAttribute('data-id')); }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && state.neg && state.dirty) saveNow().catch(function () { /* ignora */ });
+  });
+
+  window.addEventListener('beforeunload', function () {
+    if (state.neg && state.dirty && !CLOUD) {
+      try { updateNeg(state.neg); } catch (e) { /* ignora */ }
+    }
+  });
+
+  /* =====================================================================
+     rotas
+     ===================================================================== */
+
+  async function route() {
+    var tk = ++token;
+    if (state.neg && state.dirty) {
+      try { await flushSave(); } catch (e) { /* erro já avisado */ }
+    }
+    if (tk !== token) return;
+
+    if (CLOUD && !state.user) {
+      if (location.hash.indexOf('#/n/') === 0) state.afterLogin = location.hash;
+      renderLogin();
+      return;
+    }
+
+    var m = location.hash.match(/^#\/n\/(.+)$/);
+    if (m) {
+      openNeg(decodeURIComponent(m[1]));
+      return;
+    }
+    loadList();
+  }
+
+  async function boot() {
+    var yearEl = byId('year');
+    if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+    paintHeaderUser();
+
+    if (CLOUD) {
+      try {
+        var s = await sb.auth.getSession();
+        state.user = s.data && s.data.session ? s.data.session.user : null;
+      } catch (e) { state.user = null; }
+      sb.auth.onAuthStateChange(function (event, session) {
+        var had = !!state.user;
+        state.user = session ? session.user : null;
+        paintHeaderUser();
+        if (event === 'SIGNED_OUT' && had) {
+          state.neg = null;
+          state.list = [];
+          state.dirty = false;
+          renderLogin();
+        }
+      });
+    }
+
+    window.addEventListener('hashchange', route);
+    route();
+  }
+
+  boot();
+})();

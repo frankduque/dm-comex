@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#0d2140">
+<title>DM Comex · Gestão de importação</title>
+<meta name="description" content="Cadastre negociações de importação, adicione itens e acompanhe custo, preço de venda e comissão em um só lugar.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="DM Comex">
+<meta property="og:title" content="DM Comex · Gestão de importação">
+<meta property="og:description" content="Negociações de importação com custo, preço, comissão DM Comex e proposta para o cliente.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="site-header no-print">
+  <div class="wrap header-inner">
+    <a class="logo" href="#/" aria-label="DM Comex — início">
+      <span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>
+      <span class="logo-word">DM COMEX</span>
+    </a>
+    <div class="header-right">
+      <span class="header-tag">Custo e preço de importação</span>
+      <div class="header-user" id="header-user"></div>
+    </div>
+  </div>
+</header>
+
+<div id="view"></div>
+
+<section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
+
+<footer class="site-footer no-print">
+  <div class="footer-bar" aria-hidden="true"></div>
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <span class="logo logo-white">
+        <span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>
+        <span class="logo-word">DM COMEX</span>
+      </span>
+      <span class="footer-tagline">Comércio exterior e importação.</span>
+    </div>
+    <p class="footer-note">© <span id="year">2026</span> DM Comex · Gestão de negociações</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="dialogs"></div>
+
+<noscript>
+  <div style="max-width:640px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif">
+    Este simulador precisa de JavaScript para funcionar. Ative o JavaScript no navegador.
+  </div>
+</noscript>
+
+<script src="js/supabase.js"></script>
+<script src="config.js"></script>
+<script src="js/calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
