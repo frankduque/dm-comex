@@ -135,6 +135,7 @@
     var params = Object.assign({}, Calc.DEFAULTS, pl.params || {});
     delete params.margem;
     delete params.impv;
+    if (Calc.num(params.cont) < 1) params.cont = 1;
 
     var itens = (Array.isArray(pl.itens) ? pl.itens : []).map(function (it) {
       return {
@@ -717,7 +718,11 @@
               '<option value="custom">Personalizado</option>' +
             '</select></div>' +
           '</div>' +
-          paramField('cont', 'Contêineres', '', p.cont) +
+          '<div class="field" id="field-cont">' +
+            '<label for="p-cont">Contêineres</label>' +
+            '<div class="control"><input id="p-cont" type="number" min="1" step="1" inputmode="numeric" data-k="cont" value="' + esc(p.cont) + '"></div>' +
+            '<p class="field-error" id="cont-error" hidden>Mínimo 1 contêiner.</p>' +
+          '</div>' +
           paramField('frete', 'Frete por contêiner', 'US$', p.frete) +
           paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
           paramField('seguro', 'Seguro', 'US$', p.seguro) +
@@ -1056,8 +1061,28 @@
       '<p class="print-fine">Custo estimado, sujeito às condições comerciais e tributárias vigentes na data de emissão.</p>';
   }
 
-  function syncContainerSelect() {
-    var sel = byId('p-tipoCont');
+  function updateContainerError() {
+    var err = byId('cont-error');
+    var field = byId('field-cont');
+    if (!err || !state.neg) return;
+    var raw = state.neg.payload.params.cont;
+    var n = Calc.num(raw);
+    var invalid = String(raw == null ? '' : raw).trim() === '' || n < 1;
+    err.hidden = !invalid;
+    if (field) field.classList.toggle('is-invalid', invalid);
+  }
+
+  function normalizeContInput() {
+    if (!state.neg) return;
+    var n = Calc.num(state.neg.payload.params.cont);
+    if (n < 1) n = 1;
+    n = Math.max(1, Math.round(n));
+    state.neg.payload.params.cont = String(n);
+    var input = byId('p-cont');
+    if (input) input.value = String(n);
+  }
+
+  function syncContainerSelect() {    var sel = byId('p-tipoCont');
     if (!sel || !state.neg) return;
     var cbm = Calc.num(state.neg.payload.params.cbmCont);
     var match = 'custom';
@@ -1144,6 +1169,7 @@
 
     paintVolume(s);
     syncContainerSelect();
+    updateContainerError();
 
     var tres = byId('tres');
     if (tres) tres.innerHTML = resultsTable(r);
@@ -1506,6 +1532,7 @@
 
     if (!state.neg || !t.dataset) return;
     if (applyField(t)) {
+      if (t.dataset.k === 'cont') normalizeContInput();
       calcAndPaint();
       scheduleSave();
       saveNow().catch(function () { /* erro já avisado */ });
