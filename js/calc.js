@@ -53,6 +53,7 @@
   };
 
   var money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  var usdMoney = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD' });
 
   function num(v) {
     if (typeof v === 'number') return isFinite(v) ? v : 0;
@@ -65,6 +66,7 @@
   }
 
   function brl(v) { return money.format(num(v)); }
+  function usd(v) { return usdMoney.format(num(v)); }
   function int(v) { return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(num(v)); }
   function dec(v, d) {
     return new Intl.NumberFormat('pt-BR', {
@@ -254,6 +256,8 @@
         containersNecessarios: cbmPorContainer > 0 ? Math.ceil(volumeTotal / cbmPorContainer) : 0,
         mercadoria: sum(fob) + sum(ex) + sum(insurance),
         tributos: sum(ii) + sum(ipi) + sum(pis) + sum(cof) + sum(icms),
+        fobTotal: sum(bases.FOB),
+        pesoTotal: sum(bases.PESO),
         custoBase: sum(costBase),
         comissao: dmT,
         custoTotal: sum(cost),
@@ -278,6 +282,7 @@
     compute: compute,
     num: num,
     brl: brl,
+    usd: usd,
     int: int,
     dec: dec,
     clone: clone

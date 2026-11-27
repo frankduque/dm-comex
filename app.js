@@ -768,6 +768,7 @@
       '<td><input class="cell t" data-i="' + i + '" data-f="nome" value="' + esc(it.nome) + '" placeholder="Descrição do produto"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="qtd" value="' + esc(it.qtd) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="fob" value="' + esc(it.fob) + '"></td>' +
+      '<td class="num" data-fobtotal="' + i + '">—</td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '"></td>' +
       '<td class="num" data-cbm="' + i + '">—</td>' +
@@ -782,8 +783,17 @@
         '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-item">' + ICON.plus + ' Adicionar item</button></div>' +
       '</div>' +
       '<div class="table-wrap"><table class="min-items">' +
-        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th>CBM total</th><th></th></tr></thead>' +
+        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>FOB total (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th>CBM total</th><th></th></tr></thead>' +
         '<tbody id="tbody-items">' + n.payload.itens.map(itemRow).join('') + '</tbody>' +
+        '<tfoot><tr class="items-total">' +
+          '<td></td><td>Total</td>' +
+          '<td id="items-total-qty">—</td>' +
+          '<td></td>' +
+          '<td id="items-total-fob">—</td>' +
+          '<td></td><td></td>' +
+          '<td id="items-total-cbm">—</td>' +
+          '<td></td>' +
+        '</tr></tfoot>' +
       '</table></div>' +
       '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
       '<div class="volume-panel" id="volume-panel">' +
@@ -797,7 +807,7 @@
         '<div class="volume-track"><span id="volume-fill"></span></div>' +
         '<p class="volume-note" id="volume-note"></p>' +
       '</div>' +
-      '<p class="note">FOB em dólar por unidade. CBM e peso bruto também por unidade — o cálculo multiplica pela quantidade e rateia as despesas. A coluna <strong>CBM total</strong> é a cubagem de cada produto.</p>' +
+      '<p class="note">FOB em dólar por unidade. <strong>FOB total</strong> = quantidade × FOB unitário, e os totais gerais aparecem no rodapé da tabela. CBM e peso bruto também são por unidade — o cálculo multiplica pela quantidade e rateia as despesas.</p>' +
     '</section>';
   }
 
@@ -1166,6 +1176,19 @@
       var ic = Number(cbmCells[j].getAttribute('data-cbm'));
       if (r.cbmTotal[ic] != null) cbmCells[j].textContent = Calc.dec(r.cbmTotal[ic], 3);
     }
+
+    var fobCells = appEl.querySelectorAll('[data-fobtotal]');
+    for (var k = 0; k < fobCells.length; k++) {
+      var fi = Number(fobCells[k].getAttribute('data-fobtotal'));
+      var fit = r.items[fi];
+      if (fit) fobCells[k].textContent = Calc.usd(Calc.num(fit.qtd) * Calc.num(fit.fob));
+    }
+    var ftQty = byId('items-total-qty');
+    if (ftQty) ftQty.textContent = Calc.int(r.totalQty);
+    var ftFob = byId('items-total-fob');
+    if (ftFob) ftFob.textContent = Calc.usd(s.fobTotal);
+    var ftCbm = byId('items-total-cbm');
+    if (ftCbm) ftCbm.textContent = Calc.dec(s.volume, 2);
 
     paintVolume(s);
     syncContainerSelect();
