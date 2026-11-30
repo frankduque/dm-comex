@@ -1139,8 +1139,6 @@
 
   function printKpis(r) {
     var s = r.summary;
-    var comissao = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
-    var hint = s.includesDM ? 'incluída no custo' : 'não incluída no custo';
     return '<div class="print-kpigrid">' +
       '<div class="print-kpi">' +
         '<span>Total da proforma</span>' +
@@ -1158,15 +1156,10 @@
         '<strong>' + Calc.brl(s.mercadoria) + '</strong>' +
         '<small>FOB + frete + seguro + despesas</small>' +
       '</div>' +
-      '<div class="print-kpi">' +
-        '<span>Comissão DM Comex</span>' +
-        '<strong>' + comissao + '</strong>' +
-        '<small>' + hint + ' · mínimo ' + Calc.brl(s.dmMinimo) + '</small>' +
-      '</div>' +
       '<div class="print-kpi print-kpi--dark">' +
         '<span>Custo total de aquisição</span>' +
         '<strong>' + Calc.brl(s.custoTotal) + '</strong>' +
-        '<small>' + (s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex') + '</small>' +
+        '<small>' + (s.includesDM ? 'Valor já inclui os honorários DM Comex' : 'Valor sem os honorários DM Comex') + '</small>' +
       '</div>' +
     '</div>';
   }
