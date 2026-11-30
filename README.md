@@ -74,7 +74,7 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 - **Custo de aquisição por produto**: tabela em seções — valor aduaneiro, demais despesas, impostos e comissão — com cada linha em **R$ e US$** (R$ em cima, US$ embaixo) e subtotais para conferência.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
 - **Exportar/Importar JSON**: backup e migração entre navegadores/contas.
-- **Imprimir / PDF**: escolha o modelo **Analítico** (memória de cálculo completa), **Resumido** (produtos + blocos de custo) ou **Síntese** (uma página executiva), em A4.
+- **Imprimir / PDF**: todos os modelos mostram os KPIs. **Analítico** traz produtos + memória de cálculo completa; **Resumido** traz produtos + apenas os totalizadores por seção; **Síntese** traz apenas os KPIs e os produtos. A4 com margens de 20 mm.
 
 ## Modelo de cálculo
 

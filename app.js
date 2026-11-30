@@ -1125,9 +1125,56 @@
   }
 
   function printHeader(n, subtitle) {
-    return '<div class="print-head">' +
-      '<div class="print-brand"><span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>DM COMEX</div>' +
-      '<div class="print-head-right">' + esc(subtitle) + '<br>' + fmtDate(n.data) + '</div>' +
+    return '<div class="print-brandbar">' +
+      '<div class="print-brand">' +
+        '<span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>' +
+        '<div><strong>DM COMEX</strong><small>Comércio exterior e importação</small></div>' +
+      '</div>' +
+      '<div class="print-doc">' +
+        '<strong>' + esc(subtitle) + '</strong>' +
+        '<span>' + fmtDate(n.data) + '</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function printKpis(r) {
+    var s = r.summary;
+    var comissao = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
+    var hint = s.includesDM ? 'incluída no custo' : 'não incluída no custo';
+    return '<div class="print-kpigrid">' +
+      '<div class="print-kpi">' +
+        '<span>Total da proforma</span>' +
+        '<strong>' + Calc.usd(s.fobTotal) + '</strong>' +
+        '<em>≈ ' + Calc.brl(s.fobBrl) + '</em>' +
+        '<small>' + Calc.int(s.itens) + (s.itens === 1 ? ' item' : ' itens') + ' · ' + Calc.int(r.totalQty) + ' un</small>' +
+      '</div>' +
+      '<div class="print-kpi">' +
+        '<span>Tributos de importação</span>' +
+        '<strong>' + Calc.brl(s.tributos) + '</strong>' +
+        '<small>II, IPI, PIS, COFINS e ICMS</small>' +
+      '</div>' +
+      '<div class="print-kpi">' +
+        '<span>Mercadoria e despesas</span>' +
+        '<strong>' + Calc.brl(s.mercadoria) + '</strong>' +
+        '<small>FOB + frete + seguro + despesas</small>' +
+      '</div>' +
+      '<div class="print-kpi">' +
+        '<span>Comissão DM Comex</span>' +
+        '<strong>' + comissao + '</strong>' +
+        '<small>' + hint + ' · mínimo ' + Calc.brl(s.dmMinimo) + '</small>' +
+      '</div>' +
+      '<div class="print-kpi print-kpi--dark">' +
+        '<span>Custo total de aquisição</span>' +
+        '<strong>' + Calc.brl(s.custoTotal) + '</strong>' +
+        '<small>' + (s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex') + '</small>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function printFooter(n) {
+    return '<div class="print-footer">' +
+      '<span>DM Comex · Comércio exterior e importação</span>' +
+      '<span>' + esc(n.referencia || n.titulo) + ' · ' + fmtDate(n.data) + '</span>' +
     '</div>';
   }
 
@@ -1243,70 +1290,81 @@
     mem += moneyRow('Custo unitário de aquisição', unitBrl, c ? unitBrl / c : 0);
 
     return printHeader(n, 'Demonstrativo analítico de custo') +
-      printTitle(n) + printCargo(s) + printParams(r) +
+      printTitle(n) + printCargo(s) + printKpis(r) + printParams(r) +
       '<h2>Produtos</h2>' +
       '<table class="print-prod print-prod--full"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB un. US$</th><th>FOB total US$</th><th>CBM total</th><th>Custo un. R$</th><th>Custo total R$</th></tr></thead>' +
       '<tbody>' + prodRows + prodTotal + '</tbody></table>' +
       '<h2>Memória de cálculo</h2>' +
       '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
-      printCredits(s) + printFine();
+      printCredits(s) + printFine() + printFooter(n);
   }
 
   function printResumido(n, r) {
     var s = r.summary;
+    var c = r.c > 0 ? r.c : 0;
+    var toUsd = function (v) { return c ? v / c : 0; };
+    var sum = function (arr) { return arr.reduce(function (a, b) { return a + b; }, 0); };
+    var moneyRow = function (label, brl, cls) {
+      return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' +
+        '<td>' + esc(label) + '</td>' +
+        '<td>' + Calc.brl(brl) + '</td>' +
+        '<td>' + Calc.usd(toUsd(brl)) + '</td></tr>';
+    };
+    var taxes = r.items.map(function (_, i) { return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i]; });
+
     var rows = r.items.map(function (it, i) {
       return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
         '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
         '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
     }).join('');
+    if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
     var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
-    var unitUsd = r.c ? unitBrl / r.c : 0;
     var totalRow = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
       '<td>' + Calc.brl(unitBrl) + '</td>' +
       '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
-    var comissao = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
+
+    var mem = '';
+    mem += moneyRow('(=) Valor aduaneiro', sum(r.va), 'print-subtotal');
+    mem += moneyRow('(=) Demais despesas de nacionalização', sum(r.otherExpenses), 'print-subtotal');
+    mem += moneyRow('(=) Impostos de importação', sum(taxes), 'print-subtotal');
+    mem += moneyRow('(=) Custo de aquisição (sem comissão)', s.custoBase, 'print-subtotal');
+    if (s.includesDM) mem += moneyRow('(=) Comissão DM Comex', s.comissao, 'print-subtotal');
+    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, 'print-grand');
+    mem += '<tr><td>Quantidade</td><td>' + Calc.int(r.totalQty) + '</td><td></td></tr>';
+    mem += moneyRow('Custo unitário de aquisição', unitBrl);
 
     return printHeader(n, 'Resumo de custo de aquisição') +
-      printTitle(n) + printCargo(s) +
+      printTitle(n) + printCargo(s) + printKpis(r) +
+      '<h2>Produtos</h2>' +
       '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
       '<tbody>' + rows + totalRow + '</tbody></table>' +
-      '<div class="print-breakdown">' +
-        '<div><span>Mercadoria e despesas</span><strong>' + Calc.brl(s.mercadoria) + '</strong></div>' +
-        '<div><span>Tributos de importação</span><strong>' + Calc.brl(s.tributos) + '</strong></div>' +
-        '<div><span>Comissão DM Comex</span><strong>' + comissao + '</strong></div>' +
-      '</div>' +
-      '<div class="print-total"><span>Custo total de aquisição</span><strong>' + Calc.brl(s.custoTotal) + '</strong></div>' +
-      '<p class="print-fine">Quantidade total: ' + Calc.int(r.totalQty) + ' un · Custo unitário médio: ' + Calc.brl(unitBrl) + ' (US$ ' + Calc.dec(unitUsd, 2) + ').</p>' +
-      printCredits(s) + printFine();
+      '<h2>Resumo por seções</h2>' +
+      '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
+      printCredits(s) + printFine() + printFooter(n);
   }
 
   function printSintese(n, r) {
     var s = r.summary;
     var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
-    var unitUsd = r.c ? unitBrl / r.c : 0;
-    var totalUsd = r.c ? s.custoTotal / r.c : 0;
     var rows = r.items.map(function (it, i) {
-      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + Calc.int(r.q[i]) + '</td><td>' + Calc.brl(r.cost[i]) + '</td></tr>';
+      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
+        '<td>' + Calc.int(r.q[i]) + '</td>' +
+        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
     }).join('');
-    var totalRow = '<tr class="total"><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+    if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
+    var totalRow = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
+      '<td>' + Calc.brl(unitBrl) + '</td>' +
+      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
 
     return printHeader(n, 'Síntese do custo de aquisição') +
-      printTitle(n) + printCargo(s) +
-      '<div class="print-hero">' +
-        '<span>Custo total de aquisição</span>' +
-        '<strong>' + Calc.brl(s.custoTotal) + '</strong>' +
-        '<small>US$ ' + Calc.dec(totalUsd, 2) + ' · Custo unitário ' + Calc.brl(unitBrl) + ' (US$ ' + Calc.dec(unitUsd, 2) + ')</small>' +
-      '</div>' +
-      '<div class="print-kpis">' +
-        '<div><span>FOB</span><strong>' + Calc.usd(s.fobTotal) + '</strong><small>≈ ' + Calc.brl(s.fobBrl) + '</small></div>' +
-        '<div><span>Quantidade</span><strong>' + Calc.int(r.totalQty) + ' un</strong></div>' +
-        '<div><span>Cubagem</span><strong>' + Calc.dec(s.volume, 1) + ' m³</strong><small>' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</small></div>' +
-      '</div>' +
-      '<table class="print-prod print-prod--mini"><thead><tr><th>Código</th><th>Qtd</th><th>Custo total</th></tr></thead>' +
+      printTitle(n) + printCargo(s) + printKpis(r) +
+      '<h2>Produtos</h2>' +
+      '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
       '<tbody>' + rows + totalRow + '</tbody></table>' +
       '<p class="print-fine">Inclui mercadoria, frete, seguro, despesas de nacionalização, tributos e comissão.</p>' +
-      printFine();
+      printFooter(n);
   }
 
   function paintPrint(r) {
