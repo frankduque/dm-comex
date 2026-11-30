@@ -227,6 +227,7 @@
       cbmTotal: bases.CBM,
       fob: fob,
       expenseTotals: expenseTotals,
+      expenseAlloc: alloc,
       expenses: ex,
       freight: freight,
       otherExpenses: otherExpenses,

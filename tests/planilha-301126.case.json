@@ -1,0 +1,58 @@
+{
+  "descricao": "Caso da planilha VASOS SANITARIOS CUBAS - DEMONSTRATIVO DE CUSTOS IMP DIRETA 301126, reduzido a 1 produto (392 vasos a US$ 31,20).",
+  "fonte": "Downloads/VASOS SANITARIOS CUBAS DEMONSTRATIVO DE CUSTOS IMP  DIRETA  301126.xlsx",
+  "payload": {
+    "params": {
+      "cambio": 5.6,
+      "cont": 1,
+      "frete": 5500,
+      "cbmCont": 67.7,
+      "seguro": 60,
+      "ii": 16.2,
+      "ipi": 0,
+      "pis": 2.1,
+      "cofins": 9.65,
+      "icms": 0,
+      "dm": 1,
+      "dmpct": 5,
+      "dmmin": 15000
+    },
+    "itens": [
+      { "cod": "9121", "nome": "Vaso sifonado monobloco 690x390x775", "qtd": 392, "fob": 31.2, "cbm": 0.173, "kg": 50.5 }
+    ],
+    "despesas": [
+      { "id": "siscomex", "nome": "Taxa Siscomex", "v": 154.3, "cur": "BRL", "crit": "FOB", "kind": "siscomex" },
+      { "id": "frete", "nome": "Frete internacional", "v": 0, "cur": "USD", "crit": "CBM", "kind": "frete" },
+      { "id": "doc-bl", "nome": "Documentacao BL fee", "v": 580, "cur": "BRL", "crit": "CBM" },
+      { "id": "sea-cont", "nome": "Sea cont protect essencial fee", "v": 180, "cur": "BRL", "crit": "CBM" },
+      { "id": "handling-agent", "nome": "Handling agent fee", "v": 125, "cur": "USD", "crit": "CBM" },
+      { "id": "isps", "nome": "Sea ISPS terminal", "v": 80, "cur": "USD", "crit": "CBM" },
+      { "id": "security-fcl", "nome": "Sea security FCL", "v": 1300, "cur": "BRL", "crit": "CBM" },
+      { "id": "terminal-service", "nome": "Terminal service handling", "v": 1430, "cur": "BRL", "crit": "CBM" },
+      { "id": "rodoviario", "nome": "Transporte rodoviario DTA SP-GO", "v": 12500, "cur": "BRL", "crit": "CBM" },
+      { "id": "armazenagem", "nome": "Armazenagem", "v": 8500, "cur": "BRL", "crit": "CBM" },
+      { "id": "origin-charges", "nome": "Sea origin charges fee", "v": 1200, "cur": "USD", "crit": "CBM" },
+      { "id": "pick-up", "nome": "Sea pick up FCL", "v": 0, "cur": "BRL", "crit": "CBM" },
+      { "id": "handling-service", "nome": "Handling service", "v": 0, "cur": "BRL", "crit": "CBM" },
+      { "id": "sindical", "nome": "Recolhimento sindical", "v": 290, "cur": "USD", "crit": "FOB" },
+      { "id": "despachante", "nome": "Servicos profissionais despachante", "v": 1800, "cur": "BRL", "crit": "FOB" }
+    ]
+  },
+  "esperado": {
+    "fobBrl": 68490.24,
+    "freteBrl": 30800,
+    "seguroBrl": 336,
+    "valorAduaneiro": 99626.24,
+    "ii": 16139.45088,
+    "pis": 2092.15104,
+    "cofins": 9613.93216,
+    "icms": 0,
+    "despesas": 66736.3,
+    "custoBruto": 163408.07408,
+    "creditos": 11706.0832,
+    "custoLiquido": 151701.99088,
+    "comissao5pct": 8170.403704,
+    "custoUnitarioLiquido": 386.99487469387753,
+    "custoUnitarioBruto": 416.85733183673466
+  }
+}

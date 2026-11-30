@@ -71,6 +71,7 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 - **Despesas**: o **frete internacional** vem do parâmetro de carga (frete por contêiner × contêineres × câmbio) e aparece como linha calculada. As demais despesas são editáveis. O rateio pode ser por FOB, CBM, PESO ou QTD. Siscomex é uma linha fixa, mas com valor editável.
 - **Margem e preço de venda**: removidos por enquanto. A proposta é de **custo de aquisição**, não de preço de revenda.
 - **Proposta**: custo unitário e total por item, com o resumo de mercadoria/despesas, tributos e comissão. Os créditos tributários (IPI, PIS, COFINS e ICMS) aparecem **apenas como informação** — não são abatidos do custo.
+- **Custo de aquisição por produto**: tabela em seções — valor aduaneiro, demais despesas, impostos e comissão — com cada linha em **R$ e US$** (R$ em cima, US$ embaixo) e subtotais para conferência.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
 - **Exportar/Importar JSON**: backup e migração entre navegadores/contas.
 - **Imprimir / PDF**: gera a proposta comercial limpa, em A4.
@@ -86,6 +87,14 @@ O motor em `js/calc.js` calcula o custo de aquisição da importação:
 - créditos tributários são informativos e não reduzem o custo — o aproveitamento depende do regime do importador.
 
 O frete voltou a ser um **parâmetro por contêiner** em Câmbio e carga: `frete total = frete por contêiner × contêineres × câmbio`. Na tabela de despesas ele aparece como linha calculada (não editável), e qualquer mudança em contêineres, frete ou câmbio recalcula despesas, tributos, comissão e custo total. Os parâmetros **Contêineres** e **Cubagem por contêiner** também definem a capacidade do painel de cubagem e o alerta de volume. Margem e impostos sobre venda foram removidos: o foco é o custo de aquisição.
+
+### Validar o cálculo
+
+O caso da planilha 301126, reduzido a 1 produto (392 vasos a US$ 31,20), está em `tests/planilha-301126.case.json`. Para comparar o motor com a planilha linha por linha:
+
+```bash
+node tests/validate-planilha.js
+```
 
 ### Desenvolvimento local
 

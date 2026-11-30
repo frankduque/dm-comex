@@ -914,7 +914,7 @@
 
         '<section class="card section">' +
           '<div class="section-head">' +
-            '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais, com tributos de importação e comissão.</p></div>' +
+            '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais e em dólar, linha por linha (R$ em cima, US$ embaixo), com tributos de importação e comissão.</p></div>' +
           '</div>' +
           '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
           '<p class="note" id="dm-note"></p>' +
@@ -980,27 +980,110 @@
      ===================================================================== */
 
   function resultsTable(r) {
-    var head = '<thead><tr><th></th>' +
-      r.items.map(function (it) { return '<th>' + esc(it.cod || '—') + '</th>'; }).join('') +
-      '<th>Total</th></tr></thead>';
-
     if (!r.items.length) {
-      return head + '<tbody><tr class="res-empty"><td colspan="2">Adicione itens para ver o custo.</td></tr></tbody>';
+      return '<thead><tr><th>Linha</th><th>Total</th></tr></thead>' +
+        '<tbody><tr class="res-empty"><td colspan="2">Adicione itens para ver o custo.</td></tr></tbody>';
     }
 
-    var body = r.rows.map(function (row) {
-      if (row.id === 'dm' && !r.summary.includesDM) return '';
-      var cls = 'res-row' +
-        (row.strong ? ' res-row--strong' : '') +
-        (row.unit ? ' res-row--key' : '') +
-        (row.subtotal ? ' res-row--sub' : '');
-      var f = row.integer ? Calc.int : Calc.brl;
-      var cells = row.values.map(function (v) {
-        return '<td>' + f(v) + '</td>';
-      }).join('');
-      return '<tr class="' + cls + '"><td>' + esc(row.label) + '</td>' + cells +
-        '<td>' + f(row.total) + '</td></tr>';
+    var c = r.c > 0 ? r.c : 0;
+    var toUsd = function (brl) { return c ? brl / c : 0; };
+    var nameMax = r.items.length === 1 ? 360 : (r.items.length === 2 ? 220 : 160);
+
+    var itemHeads = r.items.map(function (it, i) {
+      return '<th class="res-item-head">' +
+        '<span class="res-item-code">' + esc(it.cod || 'Item ' + (i + 1)) + '</span>' +
+        '<span class="res-item-name" style="max-width:' + nameMax + 'px">' + esc(it.nome || 'Sem descrição') + '</span>' +
+      '</th>';
     }).join('');
+    var head = '<thead><tr>' +
+      '<th class="res-line-head">Linha</th>' + itemHeads +
+      '<th class="res-total-head">Total</th>' +
+    '</tr></thead>';
+
+    var money = function (brl, usd) {
+      return '<td class="num">' +
+        '<span class="res-money">' +
+          '<span class="res-brl">' + Calc.brl(brl) + '</span>' +
+          '<span class="res-usd">' + Calc.usd(usd) + '</span>' +
+        '</span>' +
+      '</td>';
+    };
+
+    var sum = function (arr) { return arr.reduce(function (a, b) { return a + b; }, 0); };
+
+    var renderRow = function (label, values, total, kind) {
+      var cls = 'res-row' + (kind ? ' ' + kind : '');
+      return '<tr class="' + cls + '">' +
+        '<td class="res-label">' + esc(label) + '</td>' +
+        values.map(function (v) { return money(v, toUsd(v)); }).join('') +
+        money(total, toUsd(total)) + '</tr>';
+    };
+
+    var sectionHead = function (num, title) {
+      return '<tr class="res-section"><td colspan="' + (r.items.length + 2) + '">' +
+        '<span class="res-section-num">' + num + '</span>' +
+        '<span class="res-section-title">' + esc(title) + '</span>' +
+      '</td></tr>';
+    };
+
+    var body = '';
+
+    /* 1. Valor aduaneiro */
+    body += sectionHead(1, 'Valor aduaneiro');
+    body += renderRow('Valor FOB', r.fob, sum(r.fob));
+    body += renderRow('(+) Frete internacional', r.freight, sum(r.freight));
+    body += renderRow('(+) Seguro', r.insurance, sum(r.insurance));
+    body += renderRow('(=) Subtotal do valor aduaneiro', r.va, sum(r.va), 'res-row--sub');
+
+    /* 2. Demais despesas de nacionalização */
+    body += sectionHead(2, 'Demais despesas de nacionalização');
+    r.exps.forEach(function (e, j) {
+      if (e.kind === 'frete') return;
+      body += renderRow(e.nome, r.expenseAlloc[j], r.expenseTotals[j], 'res-row--expense');
+    });
+    body += renderRow('(=) Subtotal das demais despesas', r.otherExpenses, sum(r.otherExpenses), 'res-row--sub');
+
+    /* 3. Impostos de importação */
+    var taxTotals = r.items.map(function (_, i) {
+      return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i];
+    });
+    body += sectionHead(3, 'Impostos de importação');
+    body += renderRow('(+) Imposto de importação (II)', r.ii, sum(r.ii));
+    body += renderRow('(+) IPI', r.ipi, sum(r.ipi));
+    body += renderRow('(+) PIS', r.pis, sum(r.pis));
+    body += renderRow('(+) COFINS', r.cof, sum(r.cof));
+    body += renderRow('(+) ICMS', r.icms, sum(r.icms));
+    body += renderRow('(=) Subtotal dos impostos', taxTotals, sum(taxTotals), 'res-row--sub');
+
+    /* Custo antes da comissão */
+    body += renderRow('(=) Custo de aquisição (sem comissão)', r.costBase, sum(r.costBase), 'res-row--strong');
+
+    /* 4. Comissão DM Comex */
+    if (r.summary.includesDM) {
+      var fobShare = r.items.map(function (_, i) {
+        return r.summary.fobBrl ? r.fob[i] / r.summary.fobBrl : 0;
+      });
+      var pctAlloc = fobShare.map(function (s) { return s * r.summary.dmPercentual; });
+      var compTotal = Math.max(r.summary.comissao - r.summary.dmPercentual, 0);
+      var compAlloc = fobShare.map(function (s) { return s * compTotal; });
+      var pctLabel = Calc.dec(Calc.num(r.p.dmpct), 2);
+
+      body += sectionHead(4, 'Comissão DM Comex');
+      body += renderRow('(+) Comissão percentual (' + pctLabel + '%)', pctAlloc, r.summary.dmPercentual);
+      if (compTotal > 0.005) {
+        body += renderRow('(+) Complemento até o mínimo', compAlloc, compTotal);
+      }
+      body += renderRow('(=) Comissão DM Comex', r.dm, r.summary.comissao, 'res-row--sub');
+    }
+    body += renderRow('(=) CUSTO TOTAL DE AQUISIÇÃO', r.cost, sum(r.cost), 'res-row--total');
+
+    /* Quantidade e custo unitário */
+    body += '<tr class="res-row res-row--qty"><td class="res-label">Quantidade</td>' +
+      r.q.map(function (v) { return '<td class="num qty">' + Calc.int(v) + '</td>'; }).join('') +
+      '<td class="num qty">' + Calc.int(r.totalQty) + '</td></tr>';
+
+    var unitTotal = r.totalQty ? sum(r.cost) / r.totalQty : 0;
+    body += renderRow('Custo unitário de aquisição', r.unit.cost, unitTotal, 'res-row--key');
 
     return head + '<tbody>' + body + '</tbody>';
   }
@@ -1202,7 +1285,10 @@
     updateContainerError();
 
     var tres = byId('tres');
-    if (tres) tres.innerHTML = resultsTable(r);
+    if (tres) {
+      tres.innerHTML = resultsTable(r);
+      tres.style.minWidth = Math.max(620, 200 + r.items.length * 180) + 'px';
+    }
 
     var tprop = byId('tprop');
     if (tprop) tprop.innerHTML = proposalTable(r);
