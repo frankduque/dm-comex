@@ -74,7 +74,7 @@ Observação: o GitHub desativa workflows agendados após 60 dias sem commits no
 - **Custo de aquisição por produto**: tabela em seções — valor aduaneiro, demais despesas, impostos e comissão — com cada linha em **R$ e US$** (R$ em cima, US$ embaixo) e subtotais para conferência.
 - **Autosave**: cada alteração é salva automaticamente; o estado aparece no topo do editor.
 - **Exportar/Importar JSON**: backup e migração entre navegadores/contas.
-- **Imprimir / PDF**: gera a proposta comercial limpa, em A4.
+- **Imprimir / PDF**: escolha o modelo **Analítico** (memória de cálculo completa), **Resumido** (produtos + blocos de custo) ou **Síntese** (uma página executiva), em A4.
 
 ## Modelo de cálculo
 

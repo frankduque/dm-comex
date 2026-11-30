@@ -22,6 +22,11 @@
   var SEED_KEY = 'dm-comex:seeded';
   var MIGRATED_KEY = 'dm-comex:migrated';
   var STATUS = { rascunho: 'Rascunho', enviada: 'Enviada', aprovada: 'Aprovada', perdida: 'Perdida' };
+  var PRINT_MODELS = [
+    { id: 'analitico', label: 'Analítico' },
+    { id: 'resumido', label: 'Resumido' },
+    { id: 'sintese', label: 'Síntese' }
+  ];
 
   var state = {
     user: null,
@@ -30,7 +35,8 @@
     dirty: false,
     rev: 0,
     saveTimer: null,
-    afterLogin: null
+    afterLogin: null,
+    printModel: 'analitico'
   };
 
   var token = 0;
@@ -880,6 +886,7 @@
           '<div class="editor-actions">' +
             '<button type="button" class="btn-ghost btn-sm" data-act="export-one">' + ICON.download + ' Exportar</button>' +
             '<button type="button" class="btn-ghost btn-sm" data-act="duplicate" data-id="' + esc(n.id) + '">' + ICON.copy + ' Duplicar</button>' +
+            printPicker() +
             '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir</button>' +
             '<button type="button" class="btn-ghost btn-sm btn-danger" data-act="delete" data-id="' + esc(n.id) + '">' + ICON.trash + ' Excluir</button>' +
           '</div>' +
@@ -924,7 +931,7 @@
         '<section class="card section">' +
           '<div class="section-head">' +
             '<div><h2>Proposta de custo de aquisição</h2><p>Custo total que o cliente vai desembolsar, item a item.</p></div>' +
-            '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
+            '<div class="section-actions">' + printPicker() + '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
           '</div>' +
           '<div class="table-wrap"><table class="min-prop" id="tprop"></table></div>' +
           '<div class="proposal-breakdown">' +
@@ -1108,8 +1115,144 @@
     return head + '<tbody>' + rows + '</tbody>';
   }
 
-  function paintPrint(r) {
-    var n = state.neg;
+  function printPicker() {
+    return '<label class="print-picker"><span>Impressão</span>' +
+      '<select data-print-model aria-label="Modelo de impressão">' +
+        PRINT_MODELS.map(function (m) {
+          return '<option value="' + m.id + '"' + (state.printModel === m.id ? ' selected' : '') + '>' + m.label + '</option>';
+        }).join('') +
+      '</select></label>';
+  }
+
+  function printHeader(n, subtitle) {
+    return '<div class="print-head">' +
+      '<div class="print-brand"><span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>DM COMEX</div>' +
+      '<div class="print-head-right">' + esc(subtitle) + '<br>' + fmtDate(n.data) + '</div>' +
+    '</div>';
+  }
+
+  function printTitle(n) {
+    return '<h1>' + esc(n.titulo) + '</h1>' +
+      '<p class="print-sub">' + esc(n.cliente || '') + (n.referencia ? ' · ' + esc(n.referencia) : '') + '</p>';
+  }
+
+  function printCargo(s) {
+    if (!(s.volume > 0)) return '';
+    return '<p class="print-sub">Cubagem total: ' + Calc.dec(s.volume, 1) + ' m³' +
+      (s.capacidade > 0
+        ? ' · ' + Calc.int(s.containers) + (s.containers === 1 ? ' contêiner' : ' contêineres') + ' de ' + Calc.dec(s.cbmPorContainer, 1) + ' m³'
+        : '') +
+      '</p>';
+  }
+
+  function printCredits(s) {
+    if (!(s.creditos > 0)) return '';
+    return '<p class="print-fine"><strong>Créditos tributários potenciais (informativo):</strong> ' + Calc.brl(s.creditos) +
+      ' (IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
+      ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '). ' +
+      'Não abatidos do custo de aquisição; o aproveitamento depende do regime e da apuração do importador.</p>';
+  }
+
+  function printFine() {
+    return '<p class="print-fine">Custo estimado, sujeito às condições comerciais e tributárias vigentes na data de emissão.</p>';
+  }
+
+  function printParams(r) {
+    var p = r.p;
+    var s = r.summary;
+    return '<div class="print-meta">' +
+      '<span><strong>Câmbio</strong> ' + Calc.dec(p.cambio, 2) + '</span>' +
+      '<span><strong>Contêineres</strong> ' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</span>' +
+      '<span><strong>II</strong> ' + Calc.dec(p.ii, 2) + '%</span>' +
+      '<span><strong>IPI</strong> ' + Calc.dec(p.ipi, 2) + '%</span>' +
+      '<span><strong>PIS</strong> ' + Calc.dec(p.pis, 2) + '%</span>' +
+      '<span><strong>COFINS</strong> ' + Calc.dec(p.cofins, 2) + '%</span>' +
+      '<span><strong>ICMS</strong> ' + Calc.dec(p.icms, 2) + '%</span>' +
+      '<span><strong>Comissão</strong> ' + Calc.dec(p.dmpct, 2) + '% (mín. ' + Calc.brl(p.dmmin) + ')</span>' +
+    '</div>';
+  }
+
+  function printAnalitico(n, r) {
+    var s = r.summary;
+    var c = r.c > 0 ? r.c : 0;
+    var toUsd = function (v) { return c ? v / c : 0; };
+    var sum = function (arr) { return arr.reduce(function (a, b) { return a + b; }, 0); };
+    var moneyRow = function (label, brl, usd, cls) {
+      return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' +
+        '<td>' + esc(label) + '</td>' +
+        '<td>' + Calc.brl(brl) + '</td>' +
+        '<td>' + Calc.usd(usd) + '</td></tr>';
+    };
+    var sec = function (label) {
+      return '<tr class="print-sec"><td colspan="3">' + esc(label) + '</td></tr>';
+    };
+
+    var prodRows = r.items.map(function (it, i) {
+      return '<tr>' +
+        '<td>' + esc(it.cod || '—') + '</td>' +
+        '<td>' + esc(it.nome || '') + '</td>' +
+        '<td>' + Calc.int(r.q[i]) + '</td>' +
+        '<td>' + Calc.usd(it.fob) + '</td>' +
+        '<td>' + Calc.usd(Calc.num(it.qtd) * Calc.num(it.fob)) + '</td>' +
+        '<td>' + Calc.dec(r.cbmTotal[i], 3) + '</td>' +
+        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(r.cost[i]) + '</td>' +
+      '</tr>';
+    }).join('');
+    var prodTotal = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
+      '<td></td><td>' + Calc.usd(s.fobTotal) + '</td><td>' + Calc.dec(s.volume, 3) + '</td>' +
+      '<td>' + Calc.brl(r.totalQty ? s.custoTotal / r.totalQty : 0) + '</td>' +
+      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+
+    var taxes = r.items.map(function (_, i) { return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i]; });
+    var mem = '';
+    mem += sec('1. Valor aduaneiro');
+    mem += moneyRow('Valor FOB', s.fobBrl, s.fobTotal);
+    mem += moneyRow('(+) Frete internacional', sum(r.freight), toUsd(sum(r.freight)));
+    mem += moneyRow('(+) Seguro', sum(r.insurance), toUsd(sum(r.insurance)));
+    mem += moneyRow('(=) Subtotal do valor aduaneiro', sum(r.va), toUsd(sum(r.va)), 'print-subtotal');
+
+    mem += sec('2. Demais despesas de nacionalização');
+    r.exps.forEach(function (e, j) {
+      if (e.kind === 'frete') return;
+      mem += moneyRow(e.nome, r.expenseTotals[j], toUsd(r.expenseTotals[j]));
+    });
+    mem += moneyRow('(=) Subtotal das demais despesas', sum(r.otherExpenses), toUsd(sum(r.otherExpenses)), 'print-subtotal');
+
+    mem += sec('3. Impostos de importação');
+    mem += moneyRow('(+) Imposto de importação (II)', sum(r.ii), toUsd(sum(r.ii)));
+    mem += moneyRow('(+) IPI', sum(r.ipi), toUsd(sum(r.ipi)));
+    mem += moneyRow('(+) PIS', sum(r.pis), toUsd(sum(r.pis)));
+    mem += moneyRow('(+) COFINS', sum(r.cof), toUsd(sum(r.cof)));
+    mem += moneyRow('(+) ICMS', sum(r.icms), toUsd(sum(r.icms)));
+    mem += moneyRow('(=) Subtotal dos impostos', sum(taxes), toUsd(sum(taxes)), 'print-subtotal');
+
+    mem += moneyRow('(=) Custo de aquisição (sem comissão)', s.custoBase, toUsd(s.custoBase), 'print-subtotal');
+
+    if (s.includesDM) {
+      var comp = Math.max(s.comissao - s.dmPercentual, 0);
+      mem += sec('4. Comissão DM Comex');
+      mem += moneyRow('(+) Comissão percentual (' + Calc.dec(Calc.num(r.p.dmpct), 2) + '%)', s.dmPercentual, toUsd(s.dmPercentual));
+      if (comp > 0.005) mem += moneyRow('(+) Complemento até o mínimo', comp, toUsd(comp));
+      mem += moneyRow('(=) Comissão DM Comex', s.comissao, toUsd(s.comissao), 'print-subtotal');
+    }
+
+    var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
+    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, toUsd(s.custoTotal), 'print-grand');
+    mem += '<tr><td>Quantidade</td><td>' + Calc.int(r.totalQty) + '</td><td></td></tr>';
+    mem += moneyRow('Custo unitário de aquisição', unitBrl, c ? unitBrl / c : 0);
+
+    return printHeader(n, 'Demonstrativo analítico de custo') +
+      printTitle(n) + printCargo(s) + printParams(r) +
+      '<h2>Produtos</h2>' +
+      '<table class="print-prod print-prod--full"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB un. US$</th><th>FOB total US$</th><th>CBM total</th><th>Custo un. R$</th><th>Custo total R$</th></tr></thead>' +
+      '<tbody>' + prodRows + prodTotal + '</tbody></table>' +
+      '<h2>Memória de cálculo</h2>' +
+      '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
+      printCredits(s) + printFine();
+  }
+
+  function printResumido(n, r) {
     var s = r.summary;
     var rows = r.items.map(function (it, i) {
       return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
@@ -1117,42 +1260,61 @@
         '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
         '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
     }).join('');
-    if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
-    var total = Calc.brl(s.custoTotal);
+    var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
+    var unitUsd = r.c ? unitBrl / r.c : 0;
+    var totalRow = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
+      '<td>' + Calc.brl(unitBrl) + '</td>' +
+      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
     var comissao = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
-    var credits = s.creditos > 0
-      ? '<p class="print-fine"><strong>Créditos tributários potenciais (informativo):</strong> ' + Calc.brl(s.creditos) +
-        ' (IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
-        ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '). ' +
-        'Não abatidos do custo de aquisição; o aproveitamento depende do regime e da apuração do importador.</p>'
-      : '';
 
-    printEl.innerHTML =
-      '<div class="print-head">' +
-        '<div class="print-brand"><span class="dots"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>DM COMEX</div>' +
-        '<div class="print-head-right">Proposta de custo de aquisição<br>' + fmtDate(n.data) + '</div>' +
-      '</div>' +
-      '<h1>' + esc(n.titulo) + '</h1>' +
-      '<p class="print-sub">' + esc(n.cliente || '') + (n.referencia ? ' · ' + esc(n.referencia) : '') + '</p>' +
-      (r.items.length
-        ? '<p class="print-sub">Cubagem total: ' + Calc.dec(s.volume, 1) + ' m³' +
-          (s.capacidade > 0
-            ? ' · ' + Calc.int(s.containers) + (s.containers === 1 ? ' contêiner' : ' contêineres') + ' de ' + Calc.dec(s.cbmPorContainer, 1) + ' m³'
-            : '') +
-          '</p>'
-        : '') +
-      '<table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
-      '<tbody>' + rows +
-        '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td><td>' + total + '</td></tr>' +
-      '</tbody></table>' +
+    return printHeader(n, 'Resumo de custo de aquisição') +
+      printTitle(n) + printCargo(s) +
+      '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
+      '<tbody>' + rows + totalRow + '</tbody></table>' +
       '<div class="print-breakdown">' +
         '<div><span>Mercadoria e despesas</span><strong>' + Calc.brl(s.mercadoria) + '</strong></div>' +
         '<div><span>Tributos de importação</span><strong>' + Calc.brl(s.tributos) + '</strong></div>' +
         '<div><span>Comissão DM Comex</span><strong>' + comissao + '</strong></div>' +
       '</div>' +
-      '<div class="print-total"><span>Custo total de aquisição</span><strong>' + total + '</strong></div>' +
-      credits +
-      '<p class="print-fine">Custo estimado, sujeito às condições comerciais e tributárias vigentes na data de emissão.</p>';
+      '<div class="print-total"><span>Custo total de aquisição</span><strong>' + Calc.brl(s.custoTotal) + '</strong></div>' +
+      '<p class="print-fine">Quantidade total: ' + Calc.int(r.totalQty) + ' un · Custo unitário médio: ' + Calc.brl(unitBrl) + ' (US$ ' + Calc.dec(unitUsd, 2) + ').</p>' +
+      printCredits(s) + printFine();
+  }
+
+  function printSintese(n, r) {
+    var s = r.summary;
+    var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
+    var unitUsd = r.c ? unitBrl / r.c : 0;
+    var totalUsd = r.c ? s.custoTotal / r.c : 0;
+    var rows = r.items.map(function (it, i) {
+      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + Calc.int(r.q[i]) + '</td><td>' + Calc.brl(r.cost[i]) + '</td></tr>';
+    }).join('');
+    var totalRow = '<tr class="total"><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+
+    return printHeader(n, 'Síntese do custo de aquisição') +
+      printTitle(n) + printCargo(s) +
+      '<div class="print-hero">' +
+        '<span>Custo total de aquisição</span>' +
+        '<strong>' + Calc.brl(s.custoTotal) + '</strong>' +
+        '<small>US$ ' + Calc.dec(totalUsd, 2) + ' · Custo unitário ' + Calc.brl(unitBrl) + ' (US$ ' + Calc.dec(unitUsd, 2) + ')</small>' +
+      '</div>' +
+      '<div class="print-kpis">' +
+        '<div><span>FOB</span><strong>' + Calc.usd(s.fobTotal) + '</strong><small>≈ ' + Calc.brl(s.fobBrl) + '</small></div>' +
+        '<div><span>Quantidade</span><strong>' + Calc.int(r.totalQty) + ' un</strong></div>' +
+        '<div><span>Cubagem</span><strong>' + Calc.dec(s.volume, 1) + ' m³</strong><small>' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</small></div>' +
+      '</div>' +
+      '<table class="print-prod print-prod--mini"><thead><tr><th>Código</th><th>Qtd</th><th>Custo total</th></tr></thead>' +
+      '<tbody>' + rows + totalRow + '</tbody></table>' +
+      '<p class="print-fine">Inclui mercadoria, frete, seguro, despesas de nacionalização, tributos e comissão.</p>' +
+      printFine();
+  }
+
+  function paintPrint(r) {
+    var n = state.neg;
+    var model = state.printModel || 'analitico';
+    if (model === 'sintese') printEl.innerHTML = printSintese(n, r);
+    else if (model === 'resumido') printEl.innerHTML = printResumido(n, r);
+    else printEl.innerHTML = printAnalitico(n, r);
   }
 
   function updateContainerError() {
@@ -1646,6 +1808,14 @@
       return;
     }
 
+    if (t.hasAttribute && t.hasAttribute('data-print-model')) {
+      state.printModel = t.value;
+      var modelSelects = appEl.querySelectorAll('[data-print-model]');
+      for (var mi = 0; mi < modelSelects.length; mi++) modelSelects[mi].value = state.printModel;
+      if (state.neg) paintPrint(Calc.compute(state.neg.payload));
+      return;
+    }
+
     if (!state.neg || !t.dataset) return;
     if (applyField(t)) {
       if (t.dataset.k === 'cont') normalizeContInput();
@@ -1675,7 +1845,11 @@
     else if (act === 'migrate-local') { ev.preventDefault(); migrateLocal(); }
     else if (act === 'export-all') { ev.preventDefault(); exportAll(); }
     else if (act === 'export-one') { ev.preventDefault(); exportOne(); }
-    else if (act === 'print') { ev.preventDefault(); window.print(); }
+    else if (act === 'print') {
+      ev.preventDefault();
+      if (state.neg) paintPrint(Calc.compute(state.neg.payload));
+      window.print();
+    }
     else if (act === 'add-item') { ev.preventDefault(); addItem(); }
     else if (act === 'add-exp') { ev.preventDefault(); addExpense(); }
     else if (act === 'del-item') { ev.preventDefault(); removeItem(Number(el.getAttribute('data-i'))); }
