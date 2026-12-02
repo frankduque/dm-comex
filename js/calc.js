@@ -9,12 +9,15 @@
     cont: 1,
     frete: 5500,
     cbmCont: 76,
+    freteCompart: 0,
     seguro: 60,
     ii: 16.2,
     ipi: 0,
     pis: 2.1,
     cofins: 9.65,
     icms: 0,
+    margem: 0,
+    icmsInter: 4,
     dm: 1,
     dmpct: 5,
     dmmin: 15000
@@ -45,10 +48,10 @@
     cliente: 'Canal da Obra',
     referencia: 'MT-A261116',
     itens: [
-      { cod: '9121', nome: 'Vaso sifonado monobloco 690x390x775', qtd: 346, fob: 31.5, cbm: 0.173, kg: 50.5 },
-      { cod: '8001', nome: 'Cuba de apoio 570x360x120', qtd: 90, fob: 8.8, cbm: 0.031, kg: 9.1 },
-      { cod: '8002', nome: 'Cuba de apoio 480x370x130', qtd: 90, fob: 7.8, cbm: 0.026, kg: 12 },
-      { cod: '8011', nome: 'Cuba de apoio 400x400x155', qtd: 120, fob: 7.8, cbm: 0.03, kg: 9.2 }
+      { cod: '9121', nome: 'Vaso sifonado monobloco 690x390x775', ncm: '6910.10.00', qtd: 346, fob: 31.5, cbm: 0.173, kg: 50.5 },
+      { cod: '8001', nome: 'Cuba de apoio 570x360x120', ncm: '6910.90.00', qtd: 90, fob: 8.8, cbm: 0.031, kg: 9.1 },
+      { cod: '8002', nome: 'Cuba de apoio 480x370x130', ncm: '6910.90.00', qtd: 90, fob: 7.8, cbm: 0.026, kg: 12 },
+      { cod: '8011', nome: 'Cuba de apoio 400x400x155', ncm: '6910.90.00', qtd: 120, fob: 7.8, cbm: 0.03, kg: 9.2 }
     ]
   };
 
@@ -60,7 +63,25 @@
     if (v == null) return 0;
     var s = String(v).trim();
     if (!s) return 0;
-    s = s.replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+    s = s.replace(/\s/g, '').replace(/[^\d.,-]/g, '');
+    var lastComma = s.lastIndexOf(',');
+    var lastDot = s.lastIndexOf('.');
+    if (lastComma >= 0 && lastDot >= 0) {
+      if (lastComma > lastDot) {
+        /* 1.234,56 -> 1234.56 */
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else {
+        /* 1,234.56 -> 1234.56 */
+        s = s.replace(/,/g, '');
+      }
+    } else if (lastComma >= 0) {
+      /* 1234,56 -> 1234.56 */
+      s = s.replace(',', '.');
+    } else if (lastDot >= 0 && s.split('.').length > 2) {
+      /* 1.234.567 -> 1234567 (vários pontos = separador de milhar) */
+      s = s.replace(/\./g, '');
+    }
+    /* Um único ponto é tratado como decimal: 0.173 -> 0.173 */
     var n = parseFloat(s);
     return isFinite(n) ? n : 0;
   }
@@ -77,11 +98,17 @@
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
 
-  function compute(payload) {
+  function compute(payload, options) {
     payload = payload || {};
+    options = options || {};
     var p = Object.assign({}, DEFAULTS, payload.params || {});
     var items = Array.isArray(payload.itens) ? payload.itens : [];
     var exps = Array.isArray(payload.despesas) ? payload.despesas : [];
+
+    var ncmMap = {};
+    (options.ncms || []).forEach(function (n) {
+      if (n && n.codigo) ncmMap[String(n.codigo)] = n;
+    });
 
     var c = num(p.cambio);
     var cnt = items.length;
@@ -99,6 +126,22 @@
       QTD: q
     };
 
+    /* Alíquotas por item: NCM cadastrado ou, na falta dele, os parâmetros
+       antigos da negociação (compatibilidade com propostas já salvas). */
+    var itemRates = items.map(function (it) {
+      var n = it.ncm ? ncmMap[String(it.ncm)] : null;
+      if (n) {
+        return {
+          ii: num(n.ii), ipi: num(n.ipi), pis: num(n.pis),
+          cofins: num(n.cofins), icms: num(n.icms), source: 'ncm'
+        };
+      }
+      return {
+        ii: num(p.ii), ipi: num(p.ipi), pis: num(p.pis),
+        cofins: num(p.cofins), icms: num(p.icms), source: 'legacy'
+      };
+    });
+
     function share(k) {
       var base = bases[k] || bases.FOB;
       var total = sum(base);
@@ -109,8 +152,18 @@
     var fob = bases.FOB.map(function (x) { return x * c; });
     var containerCount = Math.max(num(p.cont), 1);
 
+    /* Frete: contêiner completo ou proporcional à cubagem ocupada.
+       No modo compartilhado, paga-se frete × (CBM total ÷ cubagem do contêiner),
+       limitado ao número de contêineres informado. */
+    var freightContainers = containerCount;
+    if (num(p.freteCompart) === 1) {
+      var capFrete = num(p.cbmCont);
+      var volumeFrete = sum(bases.CBM);
+      freightContainers = capFrete > 0 ? Math.min(volumeFrete / capFrete, containerCount) : containerCount;
+    }
+
     var expenseTotals = exps.map(function (e) {
-      if (e.kind === 'frete') return num(p.frete) * containerCount * c;
+      if (e.kind === 'frete') return num(p.frete) * freightContainers * c;
       return num(e.v) * (e.cur === 'USD' ? c : 1);
     });
 
@@ -141,15 +194,15 @@
 
     /* ---- tributos de importação ---- */
     var va = I.map(function (i) { return fob[i] + freight[i] + insurance[i]; });
-    var ii = va.map(function (v) { return v * num(p.ii) / 100; });
-    var ipi = I.map(function (i) { return (va[i] + ii[i]) * num(p.ipi) / 100; });
-    var pis = va.map(function (v) { return v * num(p.pis) / 100; });
-    var cof = va.map(function (v) { return v * num(p.cofins) / 100; });
-    var icmsPct = num(p.icms);
+    var ii = va.map(function (v, i) { return v * itemRates[i].ii / 100; });
+    var ipi = I.map(function (i) { return (va[i] + ii[i]) * itemRates[i].ipi / 100; });
+    var pis = va.map(function (v, i) { return v * itemRates[i].pis / 100; });
+    var cof = va.map(function (v, i) { return v * itemRates[i].cofins / 100; });
 
     var icms = I.map(function (i) {
+      var pct = itemRates[i].icms;
       var b = va[i] + ii[i] + ipi[i] + pis[i] + cof[i] + siscomex[i];
-      return icmsPct < 100 ? b / (1 - icmsPct / 100) * icmsPct / 100 : 0;
+      return pct < 100 ? b / (1 - pct / 100) * pct / 100 : 0;
     });
 
     /* Créditos são apenas informativos: não reduzem o custo de aquisição. */
@@ -170,6 +223,19 @@
       return I.map(function (i) { return q[i] ? arr[i] / q[i] : 0; });
     }
     var unitCost = perUnit(cost);
+
+    /* ---- margem de repasse (revenda) ----
+       0% = importação direta no CNPJ do cliente (só custo de aquisição).
+       Acima de 0% = DM importa e revende; a margem é aplicada sobre o preço
+       de venda, então venda = custo / (1 - margem/100). */
+    var margem = num(p.margem);
+    var hasMargin = margem > 0 && margem < 100 && cnt > 0;
+    var marginDivisor = hasMargin ? 1 - margem / 100 : 1;
+    var saleUnit = unitCost.map(function (u) { return hasMargin ? u / marginDivisor : u; });
+    var sale = I.map(function (i) { return hasMargin ? cost[i] / marginDivisor : cost[i]; });
+    var profit = I.map(function (i) { return hasMargin ? sale[i] - cost[i] : 0; });
+    var saleTotal = sum(sale);
+    var profitTotal = sum(profit);
 
     /* ---- linhas do resultado ---- */
     function row(label, values, opts) {
@@ -219,6 +285,7 @@
     return {
       p: p,
       items: items,
+      itemRates: itemRates,
       exps: exps,
       q: q,
       totalQty: totalQty,
@@ -245,6 +312,12 @@
       dmTotal: dmT,
       dm: dm,
       unit: { cost: unitCost },
+      saleUnit: saleUnit,
+      sale: sale,
+      saleTotal: saleTotal,
+      profit: profit,
+      profitTotal: profitTotal,
+      hasMargin: hasMargin,
       rows: rows,
       summary: {
         itens: cnt,
@@ -255,6 +328,8 @@
         ocupacao: capacidade > 0 ? volumeTotal / capacidade : 0,
         excedente: Math.max(volumeTotal - capacidade, 0),
         containersNecessarios: cbmPorContainer > 0 ? Math.ceil(volumeTotal / cbmPorContainer) : 0,
+        freteCompart: num(p.freteCompart) === 1,
+        freteContainers: freightContainers,
         mercadoria: sum(fob) + sum(ex) + sum(insurance),
         tributos: sum(ii) + sum(ipi) + sum(pis) + sum(cof) + sum(icms),
         fobTotal: sum(bases.FOB),
@@ -263,6 +338,10 @@
         custoBase: sum(costBase),
         comissao: dmT,
         custoTotal: sum(cost),
+        margem: margem,
+        hasMargin: hasMargin,
+        vendaTotal: saleTotal,
+        lucroTotal: profitTotal,
         includesDM: includesDM,
         dmPercentual: commissionBase * num(p.dmpct) / 100,
         dmMinimo: num(p.dmmin),

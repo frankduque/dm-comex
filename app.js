@@ -5,8 +5,7 @@
   'use strict';
 
   var cfg = window.DM_CONFIG || {};
-  var LOCAL_PREVIEW = /(?:[?&])local=1(?:&|$)/.test(window.location.search);
-  var CLOUD = !LOCAL_PREVIEW && !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && window.supabase.createClient);
+  var CLOUD = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase && window.supabase.createClient);
   var sb = CLOUD ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   }) : null;
@@ -21,11 +20,45 @@
   var LS_KEY = 'dm-comex:v1';
   var SEED_KEY = 'dm-comex:seeded';
   var MIGRATED_KEY = 'dm-comex:migrated';
+  var NCM_KEY = 'dm-comex:ncms:v1';
+  var NCM_SEED_KEY = 'dm-comex:ncms-seeded';
+  var PRODUCT_KEY = 'dm-comex:products:v1';
+  var CLIENT_KEY = 'dm-comex:clients:v1';
   var STATUS = { rascunho: 'Rascunho', enviada: 'Enviada', aprovada: 'Aprovada', perdida: 'Perdida' };
+  var DEFAULT_NCMS = [
+    { codigo: '6910.10.00', descricao: 'Vasos sanitários de porcelana', ii: 16.2, ipi: 0, pis: 2.1, cofins: 9.65, icms: 0 },
+    { codigo: '6910.90.00', descricao: 'Outros artigos de cerâmica para usos sanitários', ii: 16.2, ipi: 0, pis: 2.1, cofins: 9.65, icms: 0 },
+    { codigo: '7324.90.00', descricao: 'Outros artigos de ferro ou aço para uso doméstico', ii: 14, ipi: 0, pis: 2.1, cofins: 9.65, icms: 18 },
+    { codigo: '8481.80.99', descricao: 'Outros dispositivos para tubos, caldeiras e similares', ii: 12.6, ipi: 5, pis: 2.1, cofins: 9.65, icms: 18 },
+    { codigo: '8413.70.90', descricao: 'Outras bombas centrífugas', ii: 12.6, ipi: 5, pis: 2.1, cofins: 9.65, icms: 18 },
+    { codigo: '9403.60.00', descricao: 'Outros móveis de madeira', ii: 14, ipi: 5, pis: 2.1, cofins: 9.65, icms: 18 },
+    { codigo: '3922.10.00', descricao: 'Banheiras, boxes e lavatórios de plástico', ii: 14, ipi: 0, pis: 2.1, cofins: 9.65, icms: 18 },
+    { codigo: '8536.50.90', descricao: 'Outros interruptores e tomadas', ii: 12.6, ipi: 5, pis: 2.1, cofins: 9.65, icms: 18 }
+  ];
+  var DEFAULT_PRODUCTS = [
+    { codigo: '9121', nome: 'Vaso sifonado monobloco 690x390x775', ncm: '6910.10.00', fob: 31.5, cbm: 0.173, kg: 50.5 },
+    { codigo: '8001', nome: 'Cuba de apoio 570x360x120', ncm: '6910.90.00', fob: 8.8, cbm: 0.031, kg: 9.1 },
+    { codigo: '8002', nome: 'Cuba de apoio 480x370x130', ncm: '6910.90.00', fob: 7.8, cbm: 0.026, kg: 12 },
+    { codigo: '8011', nome: 'Cuba de apoio 400x400x155', ncm: '6910.90.00', fob: 7.8, cbm: 0.03, kg: 9.2 }
+  ];
+  var DEFAULT_CLIENTS = [
+    { nome: 'Canal da Obra', documento: '', contato: '', email: '', telefone: '', observacoes: '' }
+  ];
   var PRINT_MODELS = [
     { id: 'analitico', label: 'Analítico' },
     { id: 'resumido', label: 'Resumido' },
     { id: 'sintese', label: 'Síntese' }
+  ];
+  var PRINT_CONTACT = {
+    nome: 'Danilo Mello · DM Comex',
+    telefone: '(62) 99166-2412'
+  };
+  var EDITOR_TABS = [
+    { id: 'overview', label: 'Visão geral' },
+    { id: 'params', label: 'Parâmetros' },
+    { id: 'items', label: 'Produtos' },
+    { id: 'expenses', label: 'Despesas' },
+    { id: 'detail', label: 'Detalhamento' }
   ];
 
   var state = {
@@ -36,7 +69,16 @@
     rev: 0,
     saveTimer: null,
     afterLogin: null,
-    printModel: 'analitico'
+    printModel: 'analitico',
+    editorTab: 'overview',
+    ncms: [],
+    products: [],
+    clients: [],
+    ncmQuery: '',
+    productQuery: '',
+    clientQuery: '',
+    filters: { cliente: '', ncm: '', status: '' },
+    ncmReturnHash: null
   };
 
   var token = 0;
@@ -51,6 +93,10 @@
     upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>',
     print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7" cy="7" r="1"/></svg>',
+    image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     dots: '<span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>'
   };
 
@@ -132,6 +178,7 @@
     n.id = n.id || newId();
     n.titulo = n.titulo || 'Negociação sem título';
     n.cliente = n.cliente || '';
+    n.cliente_id = n.cliente_id || null;
     n.referencia = n.referencia || '';
     n.data = n.data || todayISO();
     n.status = STATUS[n.status] ? n.status : 'rascunho';
@@ -139,7 +186,6 @@
     var pl = n.payload && typeof n.payload === 'object' ? n.payload : {};
     var hasFreightParam = !!(pl.params && Object.prototype.hasOwnProperty.call(pl.params, 'frete'));
     var params = Object.assign({}, Calc.DEFAULTS, pl.params || {});
-    delete params.margem;
     delete params.impv;
     if (Calc.num(params.cont) < 1) params.cont = 1;
 
@@ -147,6 +193,9 @@
       return {
         cod: it.cod == null ? '' : String(it.cod),
         nome: it.nome == null ? '' : String(it.nome),
+        ncm: it.ncm == null ? '' : String(it.ncm),
+        productId: it.productId == null ? '' : String(it.productId),
+        imagem: it.imagem == null ? '' : String(it.imagem),
         qtd: it.qtd == null ? 0 : it.qtd,
         fob: it.fob == null ? 0 : it.fob,
         cbm: it.cbm == null ? 0 : it.cbm,
@@ -206,7 +255,7 @@
       });
     }
 
-    n.payload = { params: params, itens: itens, despesas: despesas };
+    n.payload = { subtitulo: pl.subtitulo == null ? '' : String(pl.subtitulo), params: params, itens: itens, despesas: despesas };
     n.itens_count = itens.length;
     n.total_venda = Calc.num(n.total_venda);
     n.created_at = n.created_at || new Date().toISOString();
@@ -236,16 +285,44 @@
     });
   }
 
+  function productIdsOf(n) {
+    if (Array.isArray(n.produto_ids) && n.produto_ids.length) return n.produto_ids;
+    var items = n.payload && Array.isArray(n.payload.itens) ? n.payload.itens : [];
+    var ids = [];
+    items.forEach(function (it) {
+      var id = it.productId;
+      if (!id && it.cod && state.products.length) {
+        var match = state.products.filter(function (p) { return p.codigo === it.cod; })[0];
+        if (match) id = match.id;
+      }
+      if (id && ids.indexOf(id) < 0) ids.push(id);
+    });
+    return ids;
+  }
+
+  function ncmCodesOf(n) {
+    if (Array.isArray(n.ncm_codigos) && n.ncm_codigos.length) return n.ncm_codigos;
+    var items = n.payload && Array.isArray(n.payload.itens) ? n.payload.itens : [];
+    var codes = [];
+    items.forEach(function (it) {
+      var code = it.ncm == null ? '' : String(it.ncm);
+      if (code && codes.indexOf(code) < 0) codes.push(code);
+    });
+    return codes;
+  }
+
   function metaOf(n) {
     return {
       id: n.id,
       titulo: n.titulo,
       cliente: n.cliente,
+      cliente_id: n.cliente_id || null,
       referencia: n.referencia,
       data: n.data,
       status: n.status,
       itens_count: n.itens_count || 0,
       total_venda: n.total_venda || 0,
+      ncm_codigos: ncmCodesOf(n),
       created_at: n.created_at,
       updated_at: n.updated_at
     };
@@ -255,11 +332,13 @@
     return {
       titulo: n.titulo,
       cliente: n.cliente || null,
+      cliente_id: n.cliente_id || null,
       referencia: n.referencia || null,
       data: n.data || null,
       status: n.status,
       itens_count: n.itens_count || 0,
       total_venda: n.total_venda || 0,
+      ncm_codigos: ncmCodesOf(n),
       payload: n.payload
     };
   }
@@ -287,6 +366,387 @@
     }
   }
 
+  /* =====================================================================
+     cadastro de NCM (global, separado das negociações)
+     ===================================================================== */
+
+  function normalizeNcm(raw) {
+    raw = raw || {};
+    return {
+      id: raw.id || newId(),
+      codigo: String(raw.codigo == null ? '' : raw.codigo).trim(),
+      descricao: String(raw.descricao == null ? '' : raw.descricao).trim(),
+      ii: Calc.num(raw.ii),
+      ipi: Calc.num(raw.ipi),
+      pis: Calc.num(raw.pis),
+      cofins: Calc.num(raw.cofins),
+      icms: Calc.num(raw.icms)
+    };
+  }
+
+  function sortNcms(list) {
+    return list.slice().sort(function (a, b) {
+      return String(a.codigo).localeCompare(String(b.codigo));
+    });
+  }
+
+  function localNcms() {
+    try {
+      var raw = localStorage.getItem(NCM_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      return Array.isArray(data.ncms) ? data.ncms : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function localWriteNcms(list) {
+    try {
+      localStorage.setItem(NCM_KEY, JSON.stringify({ version: 1, ncms: list }));
+    } catch (e) {
+      throw new Error('O navegador recusou salvar os NCMs.');
+    }
+  }
+
+  async function listNcmsCloud() {
+    var res = await sb.from('ncms').select('*').order('codigo', { ascending: true });
+    if (res.error) throw res.error;
+    return (res.data || []).map(normalizeNcm);
+  }
+
+  async function seedNcmsCloud() {
+    var rows = DEFAULT_NCMS.map(function (n) {
+      return {
+        codigo: n.codigo,
+        descricao: n.descricao,
+        ii: n.ii,
+        ipi: n.ipi,
+        pis: n.pis,
+        cofins: n.cofins,
+        icms: n.icms
+      };
+    });
+    var res = await sb.from('ncms').upsert(rows, { onConflict: 'codigo' });
+    if (res.error) throw res.error;
+  }
+
+  var ncmsPromise = null;
+  async function ensureNcms(force) {
+    if (!force && state.ncms.length) return state.ncms;
+    if (ncmsPromise) return ncmsPromise;
+    ncmsPromise = (async function () {
+      var list;
+      if (CLOUD) {
+        list = await listNcmsCloud();
+        if (!list.length) {
+          await seedNcmsCloud();
+          list = await listNcmsCloud();
+        }
+      } else {
+        list = localNcms().map(normalizeNcm);
+        if (!list.length) {
+          list = DEFAULT_NCMS.map(normalizeNcm);
+          localWriteNcms(list);
+        }
+      }
+      state.ncms = sortNcms(list.map(normalizeNcm));
+      return state.ncms;
+    })();
+    try {
+      return await ncmsPromise;
+    } finally {
+      ncmsPromise = null;
+    }
+  }
+
+  async function saveNcmRecord(input) {
+    var saved;
+    if (CLOUD) {
+      var payload = {
+        codigo: String(input.codigo || '').trim(),
+        descricao: String(input.descricao || '').trim(),
+        ii: Calc.num(input.ii),
+        ipi: Calc.num(input.ipi),
+        pis: Calc.num(input.pis),
+        cofins: Calc.num(input.cofins),
+        icms: Calc.num(input.icms)
+      };
+      var res;
+      if (input.id) {
+        res = await sb.from('ncms').update(payload).eq('id', input.id).select().single();
+      } else {
+        res = await sb.from('ncms').insert(payload).select().single();
+      }
+      if (res.error) throw res.error;
+      saved = normalizeNcm(res.data);
+    } else {
+      saved = normalizeNcm(input);
+      if (!input.id) saved.id = newId();
+      var list = localNcms().map(normalizeNcm);
+      list = list.filter(function (n) { return n.id !== saved.id; });
+      list.push(saved);
+      localWriteNcms(sortNcms(list));
+    }
+    state.ncms = sortNcms(state.ncms.filter(function (n) { return n.id !== saved.id; }).concat([saved]));
+    return saved;
+  }
+
+  async function deleteNcmRecord(id) {
+    if (CLOUD) {
+      var res = await sb.from('ncms').delete().eq('id', id);
+      if (res.error) throw res.error;
+    } else {
+      localWriteNcms(localNcms().filter(function (n) { return n.id !== id; }));
+    }
+    state.ncms = state.ncms.filter(function (n) { return n.id !== id; });
+  }
+
+  /* =====================================================================
+     cadastro de produtos
+     ===================================================================== */
+
+  function normalizeProduct(raw) {
+    raw = raw || {};
+    return {
+      id: raw.id || newId(),
+      codigo: String(raw.codigo == null ? '' : raw.codigo).trim(),
+      nome: String(raw.nome == null ? '' : raw.nome).trim(),
+      ncm: String(raw.ncm == null ? '' : raw.ncm).trim(),
+      fob: Calc.num(raw.fob),
+      cbm: Calc.num(raw.cbm),
+      kg: Calc.num(raw.kg),
+      imagem: String(raw.imagem == null ? '' : raw.imagem)
+    };
+  }
+
+  function sortProducts(list) {
+    return list.slice().sort(function (a, b) {
+      return String(a.codigo).localeCompare(String(b.codigo));
+    });
+  }
+
+  function localProducts() {
+    try {
+      var raw = localStorage.getItem(PRODUCT_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      return Array.isArray(data.products) ? data.products : [];
+    } catch (e) { return []; }
+  }
+
+  function localWriteProducts(list) {
+    try {
+      localStorage.setItem(PRODUCT_KEY, JSON.stringify({ version: 1, products: list }));
+    } catch (e) {
+      throw new Error('O navegador recusou salvar os produtos.');
+    }
+  }
+
+  async function listProductsCloud() {
+    var res = await sb.from('products').select('*').order('codigo', { ascending: true });
+    if (res.error) throw res.error;
+    return (res.data || []).map(normalizeProduct);
+  }
+
+  async function seedProductsCloud() {
+    var rows = DEFAULT_PRODUCTS.map(function (p) {
+      return { codigo: p.codigo, nome: p.nome, ncm: p.ncm, fob: p.fob, cbm: p.cbm, kg: p.kg };
+    });
+    var res = await sb.from('products').upsert(rows, { onConflict: 'codigo' });
+    if (res.error) throw res.error;
+  }
+
+  var productsPromise = null;
+  async function ensureProducts(force) {
+    if (!force && state.products.length) return state.products;
+    if (productsPromise) return productsPromise;
+    productsPromise = (async function () {
+      var list;
+      if (CLOUD) {
+        list = await listProductsCloud();
+        if (!list.length) {
+          await seedProductsCloud();
+          list = await listProductsCloud();
+        }
+      } else {
+        list = localProducts().map(normalizeProduct);
+        if (!list.length) {
+          list = DEFAULT_PRODUCTS.map(normalizeProduct);
+          localWriteProducts(list);
+        }
+      }
+      state.products = sortProducts(list.map(normalizeProduct));
+      return state.products;
+    })();
+    try { return await productsPromise; } finally { productsPromise = null; }
+  }
+
+  async function saveProductRecord(input) {
+    var saved;
+    if (CLOUD) {
+      var payload = {
+        codigo: String(input.codigo || '').trim(),
+        nome: String(input.nome || '').trim(),
+        ncm: String(input.ncm || '').trim(),
+        fob: Calc.num(input.fob),
+        cbm: Calc.num(input.cbm),
+        kg: Calc.num(input.kg),
+        imagem: String(input.imagem || '')
+      };
+      var res;
+      if (input.id) {
+        res = await sb.from('products').update(payload).eq('id', input.id).select().single();
+      } else {
+        res = await sb.from('products').insert(payload).select().single();
+      }
+      if (res.error) throw res.error;
+      saved = normalizeProduct(res.data);
+    } else {
+      saved = normalizeProduct(input);
+      if (!input.id) saved.id = newId();
+      var list = localProducts().map(normalizeProduct);
+      list = list.filter(function (p) { return p.id !== saved.id; });
+      list.push(saved);
+      localWriteProducts(sortProducts(list));
+    }
+    state.products = sortProducts(state.products.filter(function (p) { return p.id !== saved.id; }).concat([saved]));
+    return saved;
+  }
+
+  async function deleteProductRecord(id) {
+    if (CLOUD) {
+      var res = await sb.from('products').delete().eq('id', id);
+      if (res.error) throw res.error;
+    } else {
+      localWriteProducts(localProducts().filter(function (p) { return p.id !== id; }));
+    }
+    state.products = state.products.filter(function (p) { return p.id !== id; });
+  }
+
+  /* =====================================================================
+     cadastro de clientes
+     ===================================================================== */
+
+  function normalizeClient(raw) {
+    raw = raw || {};
+    return {
+      id: raw.id || newId(),
+      nome: String(raw.nome == null ? '' : raw.nome).trim(),
+      documento: String(raw.documento == null ? '' : raw.documento).trim(),
+      contato: String(raw.contato == null ? '' : raw.contato).trim(),
+      email: String(raw.email == null ? '' : raw.email).trim(),
+      telefone: String(raw.telefone == null ? '' : raw.telefone).trim(),
+      observacoes: String(raw.observacoes == null ? '' : raw.observacoes).trim()
+    };
+  }
+
+  function sortClients(list) {
+    return list.slice().sort(function (a, b) {
+      return String(a.nome).localeCompare(String(b.nome));
+    });
+  }
+
+  function localClients() {
+    try {
+      var raw = localStorage.getItem(CLIENT_KEY);
+      if (!raw) return [];
+      var data = JSON.parse(raw);
+      return Array.isArray(data.clients) ? data.clients : [];
+    } catch (e) { return []; }
+  }
+
+  function localWriteClients(list) {
+    try {
+      localStorage.setItem(CLIENT_KEY, JSON.stringify({ version: 1, clients: list }));
+    } catch (e) {
+      throw new Error('O navegador recusou salvar os clientes.');
+    }
+  }
+
+  async function listClientsCloud() {
+    var res = await sb.from('clients').select('*').order('nome', { ascending: true });
+    if (res.error) throw res.error;
+    return (res.data || []).map(normalizeClient);
+  }
+
+  async function seedClientsCloud() {
+    var rows = DEFAULT_CLIENTS.map(function (c) {
+      return {
+        nome: c.nome, documento: c.documento, contato: c.contato,
+        email: c.email, telefone: c.telefone, observacoes: c.observacoes
+      };
+    });
+    var res = await sb.from('clients').upsert(rows, { onConflict: 'nome' });
+    if (res.error) throw res.error;
+  }
+
+  var clientsPromise = null;
+  async function ensureClients(force) {
+    if (!force && state.clients.length) return state.clients;
+    if (clientsPromise) return clientsPromise;
+    clientsPromise = (async function () {
+      var list;
+      if (CLOUD) {
+        list = await listClientsCloud();
+        if (!list.length) {
+          await seedClientsCloud();
+          list = await listClientsCloud();
+        }
+      } else {
+        list = localClients().map(normalizeClient);
+        if (!list.length) {
+          list = DEFAULT_CLIENTS.map(normalizeClient);
+          localWriteClients(list);
+        }
+      }
+      state.clients = sortClients(list.map(normalizeClient));
+      return state.clients;
+    })();
+    try { return await clientsPromise; } finally { clientsPromise = null; }
+  }
+
+  async function saveClientRecord(input) {
+    var saved;
+    if (CLOUD) {
+      var payload = {
+        nome: String(input.nome || '').trim(),
+        documento: String(input.documento || '').trim(),
+        contato: String(input.contato || '').trim(),
+        email: String(input.email || '').trim(),
+        telefone: String(input.telefone || '').trim(),
+        observacoes: String(input.observacoes || '').trim()
+      };
+      var res;
+      if (input.id) {
+        res = await sb.from('clients').update(payload).eq('id', input.id).select().single();
+      } else {
+        res = await sb.from('clients').insert(payload).select().single();
+      }
+      if (res.error) throw res.error;
+      saved = normalizeClient(res.data);
+    } else {
+      saved = normalizeClient(input);
+      if (!input.id) saved.id = newId();
+      var list = localClients().map(normalizeClient);
+      list = list.filter(function (c) { return c.id !== saved.id; });
+      list.push(saved);
+      localWriteClients(sortClients(list));
+    }
+    state.clients = sortClients(state.clients.filter(function (c) { return c.id !== saved.id; }).concat([saved]));
+    return saved;
+  }
+
+  async function deleteClientRecord(id) {
+    if (CLOUD) {
+      var res = await sb.from('clients').delete().eq('id', id);
+      if (res.error) throw res.error;
+    } else {
+      localWriteClients(localClients().filter(function (c) { return c.id !== id; }));
+    }
+    state.clients = state.clients.filter(function (c) { return c.id !== id; });
+  }
+
   async function listNegs() {
     if (!CLOUD) {
       return localAll()
@@ -294,7 +754,7 @@
         .sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); });
     }
     var res = await sb.from('negotiations')
-      .select('id,titulo,cliente,referencia,data,status,itens_count,total_venda,created_at,updated_at')
+      .select('id,titulo,cliente,cliente_id,referencia,data,status,itens_count,total_venda,ncm_codigos,created_at,updated_at')
       .order('updated_at', { ascending: false });
     if (res.error) throw res.error;
     return res.data || [];
@@ -442,6 +902,35 @@
     }
   }
 
+  function closeSidebar() {
+    document.body.classList.remove('sidebar-open');
+    var btn = byId('menu-toggle');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    var bd = byId('sidebar-backdrop');
+    if (bd) bd.setAttribute('aria-hidden', 'true');
+  }
+
+  function toggleSidebar() {
+    var open = !document.body.classList.contains('sidebar-open');
+    document.body.classList.toggle('sidebar-open', open);
+    var btn = byId('menu-toggle');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var bd = byId('sidebar-backdrop');
+    if (bd) bd.setAttribute('aria-hidden', open ? 'false' : 'true');
+  }
+
+  function paintShell(active, context, opts) {
+    closeSidebar();
+    document.body.classList.toggle('app-shell', !!active);
+    document.body.classList.toggle('editor-mode', !!(opts && opts.editor));
+    var ctx = byId('header-context');
+    if (ctx) ctx.textContent = context || '';
+    var links = document.querySelectorAll('[data-nav]');
+    for (var i = 0; i < links.length; i++) {
+      links[i].classList.toggle('is-active', links[i].getAttribute('data-nav') === active);
+    }
+  }
+
   /* =====================================================================
      autosave
      ===================================================================== */
@@ -526,6 +1015,7 @@
     token++;
     state.neg = null;
     state.dirty = false;
+    paintShell(null, '');
     document.title = 'Entrar · DM Comex';
     appEl.innerHTML =
       '<div class="auth-wrap">' +
@@ -576,27 +1066,62 @@
     return '<span class="pill pill--' + s + '">' + STATUS[s] + '</span>';
   }
 
-  function negCard(n) {
+  function negRow(n) {
     var cost = Calc.num(n.total_venda) > 0 ? Calc.brl(n.total_venda) : '—';
-    return '<article class="neg-card">' +
-      '<a class="neg-card-hit" href="#/n/' + encodeURIComponent(n.id) + '" aria-label="Abrir ' + esc(n.titulo) + '"></a>' +
-      '<div class="neg-card-top">' + statusPill(n.status) + '<span class="neg-date">' + fmtDate(n.updated_at) + '</span></div>' +
-      '<div>' +
-        '<h3>' + esc(n.titulo) + '</h3>' +
-        '<p class="neg-client">' + esc(n.cliente || 'Sem cliente') + '</p>' +
-      '</div>' +
-      '<dl class="neg-figures">' +
-        '<div><dt>Itens</dt><dd>' + Calc.int(n.itens_count || 0) + '</dd></div>' +
-        '<div><dt>Custo total</dt><dd>' + cost + '</dd></div>' +
-      '</dl>' +
-      '<div class="neg-card-foot">' +
-        '<span class="neg-ref">' + esc(n.referencia || 'Sem referência') + '</span>' +
-        '<div class="icon-actions">' +
-          '<button type="button" class="icon-btn" data-act="duplicate" data-id="' + esc(n.id) + '" title="Duplicar" aria-label="Duplicar ' + esc(n.titulo) + '">' + ICON.copy + '</button>' +
-          '<button type="button" class="icon-btn danger" data-act="delete" data-id="' + esc(n.id) + '" title="Excluir" aria-label="Excluir ' + esc(n.titulo) + '">' + ICON.trash + '</button>' +
-        '</div>' +
-      '</div>' +
-    '</article>';
+    return '<tr>' +
+      '<td>' +
+        '<a class="neg-table-title" href="#/n/' + encodeURIComponent(n.id) + '">' + esc(n.titulo) + '</a>' +
+        '<span class="neg-table-ref">' + esc(n.referencia || 'Sem referência') + '</span>' +
+      '</td>' +
+      '<td>' + esc(n.cliente || 'Sem cliente') + '</td>' +
+      '<td>' + statusPill(n.status) + '</td>' +
+      '<td class="num">' + Calc.int(n.itens_count || 0) + '</td>' +
+      '<td class="num">' + cost + '</td>' +
+      '<td class="num muted">' + fmtDate(n.updated_at) + '</td>' +
+      '<td class="actions-col">' +
+        '<button type="button" class="row-del" data-act="delete" data-id="' + esc(n.id) + '" title="Excluir" aria-label="Excluir ' + esc(n.titulo) + '">' + ICON.trash + '</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function filteredList(list) {
+    var f = state.filters;
+    return list.filter(function (n) {
+      if (f.cliente) {
+        var c = state.clients.filter(function (x) { return x.id === f.cliente; })[0];
+        if (!(n.cliente_id === f.cliente || (c && n.cliente === c.nome))) return false;
+      }
+      if (f.ncm) {
+        var codes = ncmCodesOf(n);
+        if (codes.indexOf(f.ncm) < 0) return false;
+      }
+      if (f.status && n.status !== f.status) return false;
+      return true;
+    });
+  }
+
+  function clientFilterOptions() {
+    var opts = '<option value="">Todos os clientes</option>';
+    state.clients.forEach(function (c) {
+      opts += '<option value="' + esc(c.id) + '"' + (state.filters.cliente === c.id ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+    });
+    return opts;
+  }
+
+  function ncmFilterOptions() {
+    var opts = '<option value="">Todos os NCMs</option>';
+    state.ncms.forEach(function (n) {
+      opts += '<option value="' + esc(n.codigo) + '"' + (state.filters.ncm === n.codigo ? ' selected' : '') + '>' + esc(n.codigo) + ' — ' + esc(n.descricao) + '</option>';
+    });
+    return opts;
+  }
+
+  function statusFilterOptions() {
+    var opts = '<option value="">Todos os status</option>';
+    Object.keys(STATUS).forEach(function (k) {
+      opts += '<option value="' + k + '"' + (state.filters.status === k ? ' selected' : '') + '>' + STATUS[k] + '</option>';
+    });
+    return opts;
   }
 
   function renderList() {
@@ -605,27 +1130,46 @@
     state.dirty = false;
     document.title = 'DM Comex · Gestão de importação';
     paintHeaderUser();
+    paintShell('neg', 'Negociações');
 
-    var n = state.list.length;
-    var cards = state.list.map(negCard).join('');
+    var all = state.list;
+    var list = filteredList(all);
+    var n = list.length;
+    var total = all.length;
+    var filtersActive = !!(state.filters.cliente || state.filters.ncm || state.filters.status);
+    var rows = list.map(negRow).join('');
     var localCount = CLOUD ? localAll().length : 0;
     var showMigrate = CLOUD && !safeGet(MIGRATED_KEY) && localCount > 0;
-    var body = cards
-      ? '<div class="neg-grid">' + cards + '</div>'
+    var body = rows
+      ? '<div class="table-wrap neg-table-wrap"><table class="neg-table">' +
+          '<thead><tr><th>Negociação</th><th>Cliente</th><th>Status</th><th class="num">Itens</th><th class="num">Custo total</th><th class="num">Atualizado</th><th></th></tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table></div>'
       : '<div class="card empty-card">' + ICON.dots +
-          '<h3>Nenhuma negociação ainda</h3>' +
-          '<p>Cadastre a primeira negociação, adicione os itens e acompanhe o custo de aquisição, a cubagem e a comissão em um só lugar.</p>' +
+          '<h3>' + (filtersActive ? 'Nenhuma negociação com esses filtros' : 'Nenhuma negociação ainda') + '</h3>' +
+          '<p>' + (filtersActive
+            ? 'Ajuste ou limpe os filtros para ver as outras negociações.'
+            : 'Cadastre a primeira negociação, adicione os itens e acompanhe o custo de aquisição, a cubagem e a comissão em um só lugar.') + '</p>' +
           '<div class="empty-actions">' +
-            '<button type="button" class="btn-primary" data-act="nova">Nova negociação</button>' +
-            '<button type="button" class="btn-ghost" data-act="seed">Carregar exemplo</button>' +
+            (filtersActive
+              ? '<button type="button" class="btn-primary" data-act="clear-filters">Limpar filtros</button>'
+              : '<button type="button" class="btn-primary" data-act="nova">Nova negociação</button>' +
+                '<button type="button" class="btn-ghost" data-act="seed">Carregar exemplo</button>') +
           '</div>' +
         '</div>';
+
+    var filtersBar =
+      '<div class="filters-bar">' +
+        '<label>Cliente<select data-filter="cliente">' + clientFilterOptions() + '</select></label>' +
+        '<label>NCM<select data-filter="ncm">' + ncmFilterOptions() + '</select></label>' +
+        '<label>Status<select data-filter="status">' + statusFilterOptions() + '</select></label>' +
+        (filtersActive ? '<button type="button" class="btn-ghost btn-sm" data-act="clear-filters">Limpar filtros</button>' : '') +
+      '</div>';
 
     appEl.innerHTML =
       '<section class="hero no-print">' +
         '<div class="wrap hero-inner">' +
           '<div>' +
-            '<p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>DM Comex · Importação</p>' +
             '<h1>Negociações de importação</h1>' +
             '<p class="lede">Cadastre cada negociação, adicione quantos itens quiser e mantenha o custo de aquisição, a cubagem e a comissão sempre atualizados.</p>' +
           '</div>' +
@@ -643,7 +1187,12 @@
       '<main class="wrap">' +
         (CLOUD ? '' : '<div class="local-banner"><strong>Modo local:</strong> as negociações ficam salvas apenas neste navegador. Use <strong>Exportar</strong> para backup. Para compartilhar com a equipe, configure o Supabase em <code>config.js</code>.</div>') +
         (showMigrate ? '<div class="local-banner"><strong>' + localCount + (localCount === 1 ? ' negociação salva' : ' negociações salvas') + '</strong> neste navegador em modo local. <button type="button" class="banner-btn" data-act="migrate-local">Importar para a nuvem</button></div>' : '') +
-        '<div class="list-head"><h2>Suas negociações</h2><span class="list-count" id="list-count">' + n + (n === 1 ? ' negociação' : ' negociações') + '</span></div>' +
+        '<div class="list-head"><h2>Suas negociações</h2><span class="list-count" id="list-count">' +
+          (filtersActive
+            ? n + ' de ' + total + (total === 1 ? ' negociação' : ' negociações')
+            : n + (n === 1 ? ' negociação' : ' negociações')) +
+        '</span></div>' +
+        filtersBar +
         body +
       '</main>';
   }
@@ -651,6 +1200,7 @@
   function renderListError(err) {
     token++;
     state.neg = null;
+    paintShell('neg', 'Negociações');
     appEl.innerHTML =
       '<main class="wrap" style="padding-top:28px">' +
         '<div class="card error-card">' +
@@ -668,6 +1218,7 @@
     var tk = ++token;
     appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando negociações…</div></main>';
     try {
+      await Promise.allSettled([ensureClients(), ensureNcms()]);
       var list = await listNegs();
 
       if (!CLOUD && list.length === 0 && !safeGet(SEED_KEY)) {
@@ -691,6 +1242,733 @@
   }
 
   /* =====================================================================
+     cadastro de NCM (tela separada)
+     ===================================================================== */
+
+  function goNcms() {
+    state.ncmReturnHash = location.hash || '#/';
+    location.hash = '#/ncms';
+  }
+
+  async function renderNcmScreen() {
+    var tk = ++token;
+    state.neg = null;
+    state.dirty = false;
+    document.title = 'DM Comex · Cadastro de NCM';
+    paintHeaderUser();
+    paintShell('ncm', 'NCM e tributos');
+    appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando NCMs…</div></main>';
+
+    var loadError = null;
+    try {
+      await ensureNcms(true);
+    } catch (e) {
+      loadError = msg(e);
+    }
+    if (tk !== token) return;
+
+    var back = state.ncmReturnHash || '#/';
+    var total = state.ncms.length;
+    appEl.innerHTML =
+      '<div class="wrap ncm-back"><a class="back-link" href="' + esc(back) + '">' + ICON.back + ' Voltar</a></div>' +
+      '<section class="hero no-print ncm-hero">' +
+        '<div class="wrap hero-inner">' +
+          '<div>' +
+            '<h1>NCM e tributos</h1>' +
+            '<p class="lede">As alíquotas de II, IPI, PIS, COFINS e ICMS ficam aqui, separadas da proposta. Cada produto escolhe um NCM e herda esses tributos.</p>' +
+          '</div>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn-primary" data-act="new-ncm">' + ICON.plus + ' Novo NCM</button>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<main class="wrap">' +
+        (loadError
+          ? '<div class="local-banner ncm-error"><strong>Não foi possível carregar os NCMs.</strong> ' + esc(loadError) +
+            ' Execute o bloco <code>ncms</code> de <code>supabase/schema.sql</code>.</div>'
+          : '') +
+        '<div class="ncm-toolbar">' +
+          '<div class="list-head"><h2>NCMs cadastrados</h2><span class="list-count" id="ncm-count">' +
+            total + (total === 1 ? ' NCM' : ' NCMs') + '</span></div>' +
+          '<input class="ncm-search" id="ncm-query" type="search" placeholder="Buscar NCM ou descrição" value="' + esc(state.ncmQuery || '') + '">' +
+        '</div>' +
+        '<p class="ncm-intro">Estas alíquotas não ficam mais na proposta. Elas são aplicadas automaticamente aos produtos que selecionarem cada NCM.</p>' +
+        '<div class="card ncm-registry-card">' +
+          '<div class="table-wrap"><table class="ncm-registry">' +
+            '<thead><tr><th>NCM</th><th>Descrição</th><th>II</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>ICMS</th><th></th></tr></thead>' +
+            '<tbody id="ncm-rows"></tbody>' +
+          '</table></div>' +
+        '</div>' +
+        '<p class="note">Créditos tributários continuam apenas informativos na proposta. Alterar um NCM recalcula os produtos que o utilizam ao abrir a negociação.</p>' +
+      '</main>';
+
+    paintNcmTable();
+  }
+
+  function paintNcmTable() {
+    var body = byId('ncm-rows');
+    if (!body) return;
+    var q = String(state.ncmQuery || '').trim().toLowerCase();
+    var list = state.ncms.filter(function (n) {
+      return !q || n.codigo.toLowerCase().indexOf(q) >= 0 || n.descricao.toLowerCase().indexOf(q) >= 0;
+    });
+    if (!state.ncms.length) {
+      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">Nenhum NCM cadastrado. Comece criando o primeiro.</div></td></tr>';
+    } else if (!list.length) {
+      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">Nenhum NCM encontrado para a busca.</div></td></tr>';
+    } else {
+      body.innerHTML = list.map(ncmRow).join('');
+    }
+    var count = byId('ncm-count');
+    if (count) count.textContent = state.ncms.length + (state.ncms.length === 1 ? ' NCM' : ' NCMs');
+  }
+
+  function ncmRow(n) {
+    return '<tr>' +
+      '<td><strong>' + esc(n.codigo) + '</strong></td>' +
+      '<td>' + esc(n.descricao || '—') + '</td>' +
+      '<td>' + Calc.dec(n.ii, 2) + '%</td>' +
+      '<td>' + Calc.dec(n.ipi, 2) + '%</td>' +
+      '<td>' + Calc.dec(n.pis, 2) + '%</td>' +
+      '<td>' + Calc.dec(n.cofins, 2) + '%</td>' +
+      '<td>' + Calc.dec(n.icms, 2) + '%</td>' +
+      '<td class="actions-col">' +
+        '<button type="button" class="row-del row-edit" data-act="edit-ncm" data-id="' + esc(n.id) + '" title="Editar NCM" aria-label="Editar NCM">' + ICON.edit + '</button>' +
+        '<button type="button" class="row-del" data-act="delete-ncm" data-id="' + esc(n.id) + '" title="Remover NCM" aria-label="Remover NCM">' + ICON.trash + '</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function openNcmDialog(ncm) {
+    var editing = !!ncm;
+    dialogEl.innerHTML =
+      '<dialog>' +
+        '<form class="dialog-body" id="ncm-form" novalidate>' +
+          '<h2>' + (editing ? 'Editar NCM' : 'Novo NCM') + '</h2>' +
+          '<p class="dialog-sub">Estas alíquotas valem para todos os produtos que selecionarem este NCM.</p>' +
+          '<div class="dialog-fields ncm-fields">' +
+            '<label>NCM<input name="codigo" required autocomplete="off" placeholder="Ex.: 6910.10.00" value="' + esc(ncm ? ncm.codigo : '') + '"></label>' +
+            '<label class="span-2">Descrição<input name="descricao" required autocomplete="off" placeholder="Ex.: Vasos sanitários de porcelana" value="' + esc(ncm ? ncm.descricao : '') + '"></label>' +
+            '<label>II (%)<input name="ii" type="number" min="0" step="0.01" value="' + (ncm ? ncm.ii : 0) + '"></label>' +
+            '<label>IPI (%)<input name="ipi" type="number" min="0" step="0.01" value="' + (ncm ? ncm.ipi : 0) + '"></label>' +
+            '<label>PIS (%)<input name="pis" type="number" min="0" step="0.01" value="' + (ncm ? ncm.pis : 0) + '"></label>' +
+            '<label>COFINS (%)<input name="cofins" type="number" min="0" step="0.01" value="' + (ncm ? ncm.cofins : 0) + '"></label>' +
+            '<label>ICMS (%)<input name="icms" type="number" min="0" step="0.01" value="' + (ncm ? ncm.icms : 0) + '"></label>' +
+          '</div>' +
+          '<p class="dialog-note">O ICMS é calculado por dentro e incluído no custo. Os créditos tributários continuam informativos.</p>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="submit" class="btn-primary">' + (editing ? 'Salvar NCM' : 'Criar NCM') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var form = d.querySelector('form');
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var f = form.elements;
+      var codigo = String(f.codigo.value || '').trim();
+      var descricao = String(f.descricao.value || '').trim();
+      if (!codigo || !descricao) {
+        toast('Informe o código e a descrição do NCM.', true);
+        return;
+      }
+      var dup = state.ncms.some(function (n) {
+        return n.codigo.toLowerCase() === codigo.toLowerCase() && (!ncm || n.id !== ncm.id);
+      });
+      if (dup) {
+        toast('Já existe um NCM com este código.', true);
+        return;
+      }
+
+      var btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Salvando…';
+      try {
+        await saveNcmRecord({
+          id: ncm ? ncm.id : null,
+          codigo: codigo,
+          descricao: descricao,
+          ii: f.ii.value,
+          ipi: f.ipi.value,
+          pis: f.pis.value,
+          cofins: f.cofins.value,
+          icms: f.icms.value
+        });
+        d.close();
+        toast(editing ? 'NCM atualizado.' : 'NCM criado.');
+        paintNcmTable();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = editing ? 'Salvar NCM' : 'Criar NCM';
+        toast('Erro ao salvar NCM: ' + msg(e), true);
+      }
+    });
+    d.showModal();
+    var code = d.querySelector('input[name="codigo"]');
+    if (code) code.focus();
+  }
+
+  async function deleteNcmFlow(id) {
+    var n = state.ncms.filter(function (x) { return x.id === id; })[0];
+    if (!n) return;
+    var ok = await confirmDialog({
+      title: 'Remover NCM',
+      message: 'Remover o NCM ' + n.codigo + '? Produtos que usam este NCM voltarão às alíquotas antigas até receberem outro.',
+      okLabel: 'Remover',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await deleteNcmRecord(id);
+      toast('NCM removido.');
+      paintNcmTable();
+    } catch (e) {
+      toast('Erro ao remover NCM: ' + msg(e), true);
+    }
+  }
+
+  /* =====================================================================
+     cadastro de produtos (tela separada)
+     ===================================================================== */
+
+  async function renderProductsScreen() {
+    var tk = ++token;
+    state.neg = null;
+    state.dirty = false;
+    document.title = 'DM Comex · Produtos';
+    paintHeaderUser();
+    paintShell('prod', 'Produtos');
+    appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando produtos…</div></main>';
+
+    var loadError = null;
+    try {
+      var loads = await Promise.allSettled([ensureProducts(true), ensureNcms(true)]);
+      var failed = loads.filter(function (x) { return x.status === 'rejected'; });
+      if (failed.length) loadError = msg(failed[0].reason);
+    } catch (e) {
+      loadError = msg(e);
+    }
+    if (tk !== token) return;
+
+    var total = state.products.length;
+    appEl.innerHTML =
+      '<div class="wrap ncm-back"><a class="back-link" href="#/">' + ICON.back + ' Voltar</a></div>' +
+      '<section class="hero no-print">' +
+        '<div class="wrap hero-inner">' +
+          '<div>' +
+            '<h1>Produtos</h1>' +
+            '<p class="lede">Cadastro central de produtos. Cada produto leva o seu NCM e os dados que serão preenchidos na proposta.</p>' +
+          '</div>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn-primary" data-act="new-product-registry">' + ICON.plus + ' Novo produto</button>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<main class="wrap">' +
+        (loadError ? '<div class="local-banner ncm-error"><strong>Não foi possível carregar os produtos.</strong> ' + esc(loadError) + ' Execute o bloco <code>products</code> de <code>supabase/schema.sql</code>.</div>' : '') +
+        '<div class="ncm-toolbar">' +
+          '<div class="list-head"><h2>Produtos cadastrados</h2><span class="list-count" id="product-count-registry">' + total + (total === 1 ? ' produto' : ' produtos') + '</span></div>' +
+          '<input class="ncm-search" id="product-query" type="search" placeholder="Buscar por código, descrição ou NCM" value="' + esc(state.productQuery || '') + '">' +
+        '</div>' +
+        '<p class="ncm-intro">Use este cadastro para adicionar produtos à proposta sem redigitar código, descrição, NCM, FOB, CBM e peso.</p>' +
+        '<div class="card ncm-registry-card">' +
+          '<div class="table-wrap"><table class="ncm-registry registry-products">' +
+            '<thead><tr><th>Código</th><th>Produto</th><th>NCM</th><th>FOB un. US$</th><th>CBM un.</th><th>Peso unit. kg</th><th></th></tr></thead>' +
+            '<tbody id="product-rows-registry"></tbody>' +
+          '</table></div>' +
+        '</div>' +
+        '<p class="note">O FOB, o CBM e o peso são valores unitários de referência. Na proposta, a quantidade e o FOB podem ser ajustados item a item.</p>' +
+      '</main>';
+
+    paintProductsTable();
+  }
+
+  function paintProductsTable() {
+    var body = byId('product-rows-registry');
+    if (!body) return;
+    var q = String(state.productQuery || '').trim().toLowerCase();
+    var list = state.products.filter(function (p) {
+      return !q || p.codigo.toLowerCase().indexOf(q) >= 0 || p.nome.toLowerCase().indexOf(q) >= 0 || p.ncm.toLowerCase().indexOf(q) >= 0;
+    });
+    if (!state.products.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="ncm-empty">Nenhum produto cadastrado. Comece criando o primeiro.</div></td></tr>';
+    } else if (!list.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="ncm-empty">Nenhum produto encontrado para a busca.</div></td></tr>';
+    } else {
+      body.innerHTML = list.map(productRow).join('');
+    }
+    var count = byId('product-count-registry');
+    if (count) count.textContent = state.products.length + (state.products.length === 1 ? ' produto' : ' produtos');
+  }
+
+  function productRow(p) {
+    var thumb = p.imagem
+      ? '<img class="registry-thumb" src="' + esc(p.imagem) + '" alt="">'
+      : '<span class="registry-thumb registry-thumb--empty">—</span>';
+    return '<tr>' +
+      '<td><strong>' + esc(p.codigo) + '</strong></td>' +
+      '<td><div class="registry-product-cell">' + thumb + '<span>' + esc(p.nome || '—') + '</span></div></td>' +
+      '<td>' + esc(p.ncm || '—') + '</td>' +
+      '<td>' + Calc.usd(p.fob) + '</td>' +
+      '<td>' + Calc.dec(p.cbm, 3) + ' m³</td>' +
+      '<td>' + Calc.dec(p.kg, 1) + ' kg</td>' +
+      '<td class="actions-col">' +
+        '<button type="button" class="row-del row-edit" data-act="edit-product-registry" data-id="' + esc(p.id) + '" title="Editar produto" aria-label="Editar produto">' + ICON.edit + '</button>' +
+        '<button type="button" class="row-del" data-act="delete-product-registry" data-id="' + esc(p.id) + '" title="Remover produto" aria-label="Remover produto">' + ICON.trash + '</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function imageToDataUrl(file, maxSize) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type)) {
+        reject(new Error('Selecione um arquivo de imagem.'));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var max = maxSize || 900;
+          var scale = Math.min(1, max / Math.max(img.width, img.height));
+          var w = Math.max(1, Math.round(img.width * scale));
+          var h = Math.max(1, Math.round(img.height * scale));
+          var canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = function () { reject(new Error('Não foi possível ler a imagem.')); };
+        img.src = reader.result;
+      };
+      reader.onerror = function () { reject(new Error('Não foi possível ler o arquivo.')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function ncmRateChips(ncm) {
+    return '<span class="ncm-rate">II ' + Calc.dec(ncm.ii, 2) + '%</span>' +
+      '<span class="ncm-rate">IPI ' + Calc.dec(ncm.ipi, 2) + '%</span>' +
+      '<span class="ncm-rate">PIS ' + Calc.dec(ncm.pis, 2) + '%</span>' +
+      '<span class="ncm-rate">COFINS ' + Calc.dec(ncm.cofins, 2) + '%</span>' +
+      '<span class="ncm-rate">ICMS ' + Calc.dec(ncm.icms, 2) + '%</span>';
+  }
+
+  async function openProductDialog(product) {
+    try {
+      await ensureNcms(true);
+    } catch (e) {
+      toast('Não foi possível carregar os NCMs: ' + msg(e), true);
+    }
+    var editing = !!product;
+    var productImage = product ? (product.imagem || '') : '';
+    var selectedNcm = product && product.ncm
+      ? state.ncms.filter(function (n) { return n.codigo === product.ncm; })[0] || null
+      : null;
+    if (product && product.ncm && !selectedNcm) {
+      selectedNcm = {
+        codigo: product.ncm, descricao: 'NCM não cadastrado no cadastro central',
+        ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0, missing: true
+      };
+    }
+    var ncmInputValue = selectedNcm
+      ? selectedNcm.codigo + ' — ' + selectedNcm.descricao
+      : '';
+
+    dialogEl.innerHTML =
+      '<dialog class="dialog-wide">' +
+        '<form class="dialog-body" id="product-form" novalidate>' +
+          '<h2>' + (editing ? 'Editar produto' : 'Novo produto') + '</h2>' +
+          '<p class="dialog-sub">O produto guarda o NCM, a foto e os dados que serão preenchidos na proposta.</p>' +
+          '<div class="product-photo-row">' +
+            '<div class="product-photo-preview" id="product-photo-preview"></div>' +
+            '<div class="product-photo-copy">' +
+              '<strong>Foto do produto</strong>' +
+              '<p>JPG ou PNG. A foto aparece na tabela de produtos e na impressão da proposta.</p>' +
+              '<div class="product-photo-actions">' +
+                '<label class="btn-ghost btn-sm photo-upload">' + ICON.upload + ' Escolher foto' +
+                  '<input type="file" id="product-photo-input" accept="image/*" hidden>' +
+                '</label>' +
+                '<button type="button" class="link-btn" id="product-photo-remove">Remover foto</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dialog-fields ncm-fields">' +
+            '<label>Código<input name="codigo" required autocomplete="off" value="' + esc(product ? product.codigo : '') + '"></label>' +
+            '<label>Descrição<input name="nome" required autocomplete="off" value="' + esc(product ? product.nome : '') + '"></label>' +
+            '<div class="dialog-field span-2">' +
+              '<span class="dialog-field-label">NCM <span class="ncm-count">' + state.ncms.length + ' cadastrado' + (state.ncms.length === 1 ? '' : 's') + '</span></span>' +
+              '<div class="ncm-picker" id="product-ncm-picker">' +
+                '<input id="product-ncm-input" autocomplete="off" placeholder="Busque por código ou descrição" value="' + esc(ncmInputValue) + '">' +
+                '<div class="ncm-options" id="product-ncm-options" hidden></div>' +
+              '</div>' +
+              '<div class="ncm-selected" id="product-ncm-selected"></div>' +
+            '</div>' +
+            '<label>FOB unit. (US$)<input name="fob" type="number" min="0" step="0.01" value="' + (product ? product.fob : 0) + '"></label>' +
+            '<label>CBM unit.<input name="cbm" type="number" min="0" step="0.001" value="' + (product ? product.cbm : 0) + '"></label>' +
+            '<label>Peso unit. (kg)<input name="kg" type="number" min="0" step="0.1" value="' + (product ? product.kg : 0) + '"></label>' +
+          '</div>' +
+          '<p class="dialog-note">O NCM selecionado define os tributos do produto. A foto é usada na tabela e na impressão da proposta.</p>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="submit" class="btn-primary">' + (editing ? 'Salvar produto' : 'Criar produto') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var form = d.querySelector('form');
+    var photoInput = d.querySelector('#product-photo-input');
+    var photoPreview = d.querySelector('#product-photo-preview');
+    var photoRemove = d.querySelector('#product-photo-remove');
+    var ncmInput = d.querySelector('#product-ncm-input');
+    var ncmOptions = d.querySelector('#product-ncm-options');
+    var ncmSelected = d.querySelector('#product-ncm-selected');
+
+    function paintPhoto() {
+      if (productImage) {
+        photoPreview.innerHTML = '<img src="' + esc(productImage) + '" alt="Foto do produto">';
+        photoRemove.disabled = false;
+      } else {
+        photoPreview.innerHTML = '<span>Sem foto</span>';
+        photoRemove.disabled = true;
+      }
+    }
+
+    function renderNcmPreview() {
+      if (!selectedNcm) {
+        ncmSelected.innerHTML = '<span>Nenhum NCM selecionado. O produto pode ser salvo, mas os tributos não serão vinculados.</span>';
+        return;
+      }
+      ncmSelected.innerHTML = '<span class="ncm-selected-name"><b>' + esc(selectedNcm.codigo) + '</b> ' + esc(selectedNcm.descricao) + '</span>' +
+        (selectedNcm.missing ? '<span class="ncm-rate">NCM não cadastrado</span>' : ncmRateChips(selectedNcm));
+    }
+
+    function renderNcmOptions(query) {
+      var q = String(query || '').trim().toLowerCase();
+      var list = state.ncms.filter(function (n) {
+        return !q || n.codigo.toLowerCase().indexOf(q) >= 0 || n.descricao.toLowerCase().indexOf(q) >= 0;
+      });
+      var html = '<button type="button" class="ncm-option ncm-option--none" data-code="">' +
+        '<span class="ncm-option-code">Sem NCM</span>' +
+        '<span class="ncm-option-desc">Produto sem vínculo tributário</span>' +
+      '</button>';
+      html += list.map(function (n) {
+        return '<button type="button" class="ncm-option" data-code="' + esc(n.codigo) + '">' +
+          '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
+          '<span class="ncm-option-desc">' + esc(n.descricao) + '</span>' +
+          '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
+        '</button>';
+      }).join('');
+      if (!state.ncms.length) {
+        html += '<div class="ncm-empty">Nenhum NCM cadastrado. Cadastre no menu NCMs.</div>';
+      } else if (!list.length && q) {
+        html = '<div class="ncm-empty">Nenhum NCM encontrado.</div>';
+      }
+      ncmOptions.innerHTML = html;
+      ncmOptions.hidden = false;
+    }
+
+    function onDocClick(ev) {
+      if (!ev.target.closest('#product-ncm-picker')) ncmOptions.hidden = true;
+    }
+    document.addEventListener('click', onDocClick);
+
+    paintPhoto();
+    renderNcmPreview();
+    renderNcmOptions('');
+
+    photoInput.addEventListener('change', function () {
+      var file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      imageToDataUrl(file, 900).then(function (data) {
+        productImage = data;
+        paintPhoto();
+        photoInput.value = '';
+      }).catch(function (e) {
+        photoInput.value = '';
+        toast(e.message, true);
+      });
+    });
+    photoRemove.addEventListener('click', function () {
+      productImage = '';
+      photoInput.value = '';
+      paintPhoto();
+    });
+    ncmInput.addEventListener('focus', function () {
+      ncmInput.select();
+      renderNcmOptions('');
+    });
+    ncmInput.addEventListener('input', function () {
+      selectedNcm = null;
+      renderNcmPreview();
+      renderNcmOptions(ncmInput.value);
+    });
+    ncmOptions.addEventListener('click', function (ev) {
+      var opt = ev.target.closest('[data-code]');
+      if (!opt) return;
+      var code = opt.getAttribute('data-code');
+      if (!code) {
+        selectedNcm = null;
+        ncmInput.value = '';
+      } else {
+        var n = state.ncms.filter(function (x) { return x.codigo === code; })[0];
+        selectedNcm = n || null;
+        ncmInput.value = n ? n.codigo + ' — ' + n.descricao : code;
+      }
+      ncmOptions.hidden = true;
+      renderNcmPreview();
+    });
+
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () {
+      document.removeEventListener('click', onDocClick);
+      dialogEl.innerHTML = '';
+    });
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var f = form.elements;
+      var codigo = String(f.codigo.value || '').trim();
+      var nome = String(f.nome.value || '').trim();
+      if (!codigo || !nome) {
+        toast('Informe o código e a descrição do produto.', true);
+        return;
+      }
+      var dup = state.products.some(function (p) {
+        return p.codigo.toLowerCase() === codigo.toLowerCase() && (!product || p.id !== product.id);
+      });
+      if (dup) {
+        toast('Já existe um produto com este código.', true);
+        return;
+      }
+      var btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Salvando…';
+      try {
+        await saveProductRecord({
+          id: product ? product.id : null,
+          codigo: codigo,
+          nome: nome,
+          ncm: selectedNcm ? selectedNcm.codigo : '',
+          fob: f.fob.value,
+          cbm: f.cbm.value,
+          kg: f.kg.value,
+          imagem: productImage
+        });
+        d.close();
+        toast(editing ? 'Produto atualizado.' : 'Produto criado.');
+        paintProductsTable();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = editing ? 'Salvar produto' : 'Criar produto';
+        toast('Erro ao salvar produto: ' + msg(e), true);
+      }
+    });
+    d.showModal();
+    var code = d.querySelector('input[name="codigo"]');
+    if (code) code.focus();
+  }
+
+  async function deleteProductFlow(id) {
+    var p = state.products.filter(function (x) { return x.id === id; })[0];
+    if (!p) return;
+    var ok = await confirmDialog({
+      title: 'Remover produto',
+      message: 'Remover o produto ' + p.codigo + '? As propostas que já usam este produto continuam com os dados salvos.',
+      okLabel: 'Remover',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await deleteProductRecord(id);
+      toast('Produto removido.');
+      paintProductsTable();
+    } catch (e) {
+      toast('Erro ao remover produto: ' + msg(e), true);
+    }
+  }
+
+  /* =====================================================================
+     cadastro de clientes (tela separada)
+     ===================================================================== */
+
+  async function renderClientsScreen() {
+    var tk = ++token;
+    state.neg = null;
+    state.dirty = false;
+    document.title = 'DM Comex · Clientes';
+    paintHeaderUser();
+    paintShell('cli', 'Clientes');
+    appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando clientes…</div></main>';
+
+    var loadError = null;
+    try {
+      await ensureClients(true);
+    } catch (e) {
+      loadError = msg(e);
+    }
+    if (tk !== token) return;
+
+    var total = state.clients.length;
+    appEl.innerHTML =
+      '<div class="wrap ncm-back"><a class="back-link" href="#/">' + ICON.back + ' Voltar</a></div>' +
+      '<section class="hero no-print">' +
+        '<div class="wrap hero-inner">' +
+          '<div>' +
+            '<h1>Clientes</h1>' +
+            '<p class="lede">Cadastro central de clientes. As negociações passam a usar esta lista e podem ser filtradas por cliente.</p>' +
+          '</div>' +
+          '<div class="hero-actions">' +
+            '<button type="button" class="btn-primary" data-act="new-client-registry">' + ICON.plus + ' Novo cliente</button>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<main class="wrap">' +
+        (loadError ? '<div class="local-banner ncm-error"><strong>Não foi possível carregar os clientes.</strong> ' + esc(loadError) + ' Execute o bloco <code>clients</code> de <code>supabase/schema.sql</code>.</div>' : '') +
+        '<div class="ncm-toolbar">' +
+          '<div class="list-head"><h2>Clientes cadastrados</h2><span class="list-count" id="client-count-registry">' + total + (total === 1 ? ' cliente' : ' clientes') + '</span></div>' +
+          '<input class="ncm-search" id="client-query" type="search" placeholder="Buscar por nome, documento ou e-mail" value="' + esc(state.clientQuery || '') + '">' +
+        '</div>' +
+        '<div class="card ncm-registry-card">' +
+          '<div class="table-wrap"><table class="ncm-registry registry-clients">' +
+            '<thead><tr><th>Nome</th><th>Documento</th><th>Contato</th><th>E-mail</th><th>Telefone</th><th></th></tr></thead>' +
+            '<tbody id="client-rows-registry"></tbody>' +
+          '</table></div>' +
+        '</div>' +
+        '<p class="note">O cliente selecionado na negociação é uma fotografia do nome. Alterações futuras no cadastro não mudam propostas já salvas.</p>' +
+      '</main>';
+
+    paintClientsTable();
+  }
+
+  function paintClientsTable() {
+    var body = byId('client-rows-registry');
+    if (!body) return;
+    var q = String(state.clientQuery || '').trim().toLowerCase();
+    var list = state.clients.filter(function (c) {
+      return !q || c.nome.toLowerCase().indexOf(q) >= 0 || c.documento.toLowerCase().indexOf(q) >= 0 || c.email.toLowerCase().indexOf(q) >= 0;
+    });
+    if (!state.clients.length) {
+      body.innerHTML = '<tr><td colspan="6"><div class="ncm-empty">Nenhum cliente cadastrado. Comece criando o primeiro.</div></td></tr>';
+    } else if (!list.length) {
+      body.innerHTML = '<tr><td colspan="6"><div class="ncm-empty">Nenhum cliente encontrado para a busca.</div></td></tr>';
+    } else {
+      body.innerHTML = list.map(clientRow).join('');
+    }
+    var count = byId('client-count-registry');
+    if (count) count.textContent = state.clients.length + (state.clients.length === 1 ? ' cliente' : ' clientes');
+  }
+
+  function clientRow(c) {
+    return '<tr>' +
+      '<td><strong>' + esc(c.nome) + '</strong></td>' +
+      '<td>' + esc(c.documento || '—') + '</td>' +
+      '<td>' + esc(c.contato || '—') + '</td>' +
+      '<td>' + esc(c.email || '—') + '</td>' +
+      '<td>' + esc(c.telefone || '—') + '</td>' +
+      '<td class="actions-col">' +
+        '<button type="button" class="row-del row-edit" data-act="edit-client-registry" data-id="' + esc(c.id) + '" title="Editar cliente" aria-label="Editar cliente">' + ICON.edit + '</button>' +
+        '<button type="button" class="row-del" data-act="delete-client-registry" data-id="' + esc(c.id) + '" title="Remover cliente" aria-label="Remover cliente">' + ICON.trash + '</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function openClientDialog(client) {
+    var editing = !!client;
+    dialogEl.innerHTML =
+      '<dialog>' +
+        '<form class="dialog-body" id="client-form" novalidate>' +
+          '<h2>' + (editing ? 'Editar cliente' : 'Novo cliente') + '</h2>' +
+          '<p class="dialog-sub">O cliente fica no cadastro central e pode ser vinculado às negociações.</p>' +
+          '<div class="dialog-fields ncm-fields">' +
+            '<label class="span-2">Nome<input name="nome" required autocomplete="off" value="' + esc(client ? client.nome : '') + '"></label>' +
+            '<label>Documento<input name="documento" autocomplete="off" placeholder="CNPJ / CPF" value="' + esc(client ? client.documento : '') + '"></label>' +
+            '<label>Contato<input name="contato" autocomplete="off" value="' + esc(client ? client.contato : '') + '"></label>' +
+            '<label>E-mail<input name="email" type="email" autocomplete="off" value="' + esc(client ? client.email : '') + '"></label>' +
+            '<label>Telefone<input name="telefone" autocomplete="off" value="' + esc(client ? client.telefone : '') + '"></label>' +
+            '<label class="span-2">Observações<textarea name="observacoes" rows="3">' + esc(client ? client.observacoes : '') + '</textarea></label>' +
+          '</div>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="submit" class="btn-primary">' + (editing ? 'Salvar cliente' : 'Criar cliente') + '</button>' +
+          '</div>' +
+        '</form>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var form = d.querySelector('form');
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var f = form.elements;
+      var nome = String(f.nome.value || '').trim();
+      if (!nome) {
+        toast('Informe o nome do cliente.', true);
+        return;
+      }
+      var dup = state.clients.some(function (c) {
+        return c.nome.toLowerCase() === nome.toLowerCase() && (!client || c.id !== client.id);
+      });
+      if (dup) {
+        toast('Já existe um cliente com este nome.', true);
+        return;
+      }
+      var btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Salvando…';
+      try {
+        await saveClientRecord({
+          id: client ? client.id : null,
+          nome: nome,
+          documento: f.documento.value,
+          contato: f.contato.value,
+          email: f.email.value,
+          telefone: f.telefone.value,
+          observacoes: f.observacoes.value
+        });
+        d.close();
+        toast(editing ? 'Cliente atualizado.' : 'Cliente criado.');
+        paintClientsTable();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = editing ? 'Salvar cliente' : 'Criar cliente';
+        toast('Erro ao salvar cliente: ' + msg(e), true);
+      }
+    });
+    d.showModal();
+    var name = d.querySelector('input[name="nome"]');
+    if (name) name.focus();
+  }
+
+  async function deleteClientFlow(id) {
+    var c = state.clients.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    var ok = await confirmDialog({
+      title: 'Remover cliente',
+      message: 'Remover o cliente ' + c.nome + '? As negociações já salvas continuam com o nome registrado.',
+      okLabel: 'Remover',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await deleteClientRecord(id);
+      toast('Cliente removido.');
+      paintClientsTable();
+    } catch (e) {
+      toast('Erro ao remover cliente: ' + msg(e), true);
+    }
+  }
+
+  /* =====================================================================
      editor
      ===================================================================== */
 
@@ -707,7 +1985,7 @@
   function paramsSection(p) {
     return '<section class="card section">' +
       '<div class="section-head">' +
-        '<div><h2>Parâmetros</h2><p>Câmbio, carga, tributos de importação e comissão da DM Comex.</p></div>' +
+        '<div><h2>Parâmetros</h2><p>Câmbio, carga e comissão da DM Comex. Os tributos vêm do NCM de cada produto.</p></div>' +
       '</div>' +
 
       '<div class="param-group">' +
@@ -733,20 +2011,16 @@
           paramField('cbmCont', 'Cubagem por contêiner', 'm³', p.cbmCont) +
           paramField('seguro', 'Seguro', 'US$', p.seguro) +
         '</div>' +
-        '<p class="note"><strong>Frete total</strong> = frete por contêiner × contêineres × câmbio. <strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
-      '</div>' +
-
-      '<div class="param-group">' +
-        '<h3 class="param-group-title">Tributos de importação</h3>' +
-        '<p class="param-group-sub">Alíquotas aplicadas sobre o valor aduaneiro. Entram no custo de aquisição.</p>' +
-        '<div class="params-grid">' +
-          paramField('ii', 'II', '%', p.ii) +
-          paramField('ipi', 'IPI', '%', p.ipi) +
-          paramField('pis', 'PIS', '%', p.pis) +
-          paramField('cofins', 'COFINS', '%', p.cofins) +
-          paramField('icms', 'ICMS', '%', p.icms) +
+        '<div class="params-grid params-grid--freight">' +
+          '<div class="field">' +
+            '<label for="p-freteCompart">Cobrança do frete</label>' +
+            '<div class="control"><select id="p-freteCompart" data-k="freteCompart">' +
+              '<option value="0"' + (Calc.num(p.freteCompart) !== 1 ? ' selected' : '') + '>Contêiner completo</option>' +
+              '<option value="1"' + (Calc.num(p.freteCompart) === 1 ? ' selected' : '') + '>Proporcional à cubagem (compartilhado)</option>' +
+            '</select></div>' +
+          '</div>' +
         '</div>' +
-        '<p class="note">O ICMS é calculado por dentro e incluído no custo. Os créditos tributários aparecem apenas como informação na proposta — não são abatidos do custo de aquisição.</p>' +
+        '<p class="note"><strong>Frete total</strong> = frete por contêiner × contêineres × câmbio. No modo <strong>proporcional à cubagem</strong>, o frete é cobrado pela ocupação real: frete × (CBM total ÷ cubagem do contêiner), limitado ao número de contêineres informado. <strong>Cubagem de referência:</strong> 20 pés ≈ 33 m³ · 40 pés ≈ 67,7 m³ · 40 pés HC ≈ 76,3 m³ · 45 pés HC ≈ 86 m³. Para carga embalada, o aproveitamento real costuma ficar entre 85% e 90% do volume interno. Para mais de um tipo de contêiner, escolha <strong>Personalizado</strong> e informe a capacidade média (capacidade total ÷ quantidade de contêineres).</p>' +
       '</div>' +
 
       '<div class="param-group">' +
@@ -765,43 +2039,289 @@
         '</div>' +
         '<p class="note">A comissão é calculada sobre o custo de aquisição sem ela. Quando marcada, entra no total da proposta.</p>' +
       '</div>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Repasse ao cliente</h3>' +
+        '<p class="param-group-sub">Deixe 0% quando o cliente importa direto no CNPJ dele. Informe a margem quando a DM importa e revende.</p>' +
+        '<div class="params-grid">' +
+          '<div class="field">' +
+            '<label for="p-margem">Margem de repasse</label>' +
+            '<div class="control"><input id="p-margem" type="number" min="0" max="99.99" step="any" inputmode="decimal" data-k="margem" value="' + esc(p.margem) + '"><span class="unit">%</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<p class="note">A margem é aplicada sobre o preço de venda: venda = custo ÷ (1 − margem ÷ 100). Com margem 0%, a proposta mostra apenas o custo de aquisição.</p>' +
+      '</div>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Condições comerciais</h3>' +
+        '<p class="param-group-sub">Usadas na proposta comercial (modelo Síntese).</p>' +
+        '<div class="params-grid">' +
+          paramField('icmsInter', 'ICMS interestadual', '%', p.icmsInter) +
+        '</div>' +
+        '<p class="note">É o ICMS da venda interestadual, não o ICMS de importação. O ICMS de importação continua vindo do NCM de cada produto.</p>' +
+      '</div>' +
     '</section>';
+  }
+
+  function clientSelectHtml(current) {
+    var found = false;
+    var opts = '<option value="">Selecione um cliente</option>';
+    state.clients.forEach(function (c) {
+      var sel = c.nome === current;
+      if (sel) found = true;
+      opts += '<option value="' + esc(c.nome) + '"' + (sel ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+    });
+    if (current && !found) {
+      opts += '<option value="' + esc(current) + '" selected>' + esc(current) + ' (não cadastrado)</option>';
+    }
+    return '<select data-meta="cliente" aria-label="Cliente">' + opts + '</select>';
+  }
+
+  function ncmSelectHtml(it, i) {
+    var selected = it.ncm || '';
+    var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
+    var rateLine = current
+      ? 'II ' + Calc.dec(current.ii, 2) + '% · IPI ' + Calc.dec(current.ipi, 2) + '% · PIS ' + Calc.dec(current.pis, 2) +
+        '% · COFINS ' + Calc.dec(current.cofins, 2) + '% · ICMS ' + Calc.dec(current.icms, 2) + '%'
+      : (selected ? 'NCM não cadastrado' : 'Sem NCM');
+    var title = current
+      ? 'NCM ' + current.codigo + ' — ' + current.descricao + ' · ' + rateLine
+      : 'Selecionar NCM';
+    return '<div class="item-ncm-inline">' +
+      '<button type="button" class="ncm-cell-trigger' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(title) + '">' +
+        esc(selected || 'Selecionar NCM') +
+      '</button>' +
+      '<span class="item-ncm-rates">' + esc(rateLine) + '</span>' +
+    '</div>';
+  }
+
+  function itemActions(it, i) {
+    var photo = it.imagem
+      ? '<img src="' + esc(it.imagem) + '" alt="">'
+      : ICON.image;
+    return '<button type="button" class="row-del row-photo' + (it.imagem ? ' has-photo' : '') + '" data-act="item-photo" data-i="' + i + '" title="Foto do item" aria-label="Foto do item">' + photo + '</button>' +
+      '<button type="button" class="row-del" data-act="del-item" data-i="' + i + '" title="Remover item" aria-label="Remover item">' + ICON.trash + '</button>';
   }
 
   function itemRow(it, i) {
     return '<tr>' +
       '<td><input class="cell t narrow" data-i="' + i + '" data-f="cod" value="' + esc(it.cod) + '" placeholder="Código"></td>' +
-      '<td><input class="cell t" data-i="' + i + '" data-f="nome" value="' + esc(it.nome) + '" placeholder="Descrição do produto"></td>' +
+      '<td class="item-desc-cell">' +
+        '<input class="cell t" data-i="' + i + '" data-f="nome" value="' + esc(it.nome) + '" placeholder="Descrição do produto">' +
+        ncmSelectHtml(it, i) +
+      '</td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="qtd" value="' + esc(it.qtd) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="fob" value="' + esc(it.fob) + '"></td>' +
-      '<td class="num" data-fobtotal="' + i + '">—</td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '"></td>' +
-      '<td class="num" data-cbm="' + i + '">—</td>' +
-      '<td class="actions-col"><button type="button" class="row-del" data-act="del-item" data-i="' + i + '" title="Remover item" aria-label="Remover item">' + ICON.trash + '</button></td>' +
+      '<td class="actions-col">' + itemActions(it, i) + '</td>' +
     '</tr>';
   }
 
+  function openItemNcmPicker(index) {
+    var item = state.neg && state.neg.payload.itens[index];
+    if (!item) return;
+
+    dialogEl.innerHTML =
+      '<dialog class="dialog-wide">' +
+        '<div class="dialog-body">' +
+          '<h2>NCM do item</h2>' +
+          '<p class="dialog-sub">Busque por código ou descrição. Se o item estiver sem descrição, a descrição do NCM preenche o campo.</p>' +
+          '<input class="ncm-search item-ncm-search" id="item-ncm-search" type="search" placeholder="Buscar por código ou descrição">' +
+          '<div class="ncm-options" id="item-ncm-options"></div>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+          '</div>' +
+        '</div>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var input = d.querySelector('#item-ncm-search');
+    var box = d.querySelector('#item-ncm-options');
+
+    function paint(q) {
+      var needle = String(q || '').trim().toLowerCase();
+      var list = state.ncms.filter(function (n) {
+        return !needle || n.codigo.toLowerCase().indexOf(needle) >= 0 || n.descricao.toLowerCase().indexOf(needle) >= 0;
+      });
+      var html = '<button type="button" class="ncm-option ncm-option--none' + (!item.ncm ? ' is-current' : '') + '" data-code="">' +
+        '<span class="ncm-option-code">Sem NCM</span>' +
+        '<span class="ncm-option-desc">Item sem vínculo tributário</span>' +
+      '</button>';
+      html += list.map(function (n) {
+        return '<button type="button" class="ncm-option' + (n.codigo === item.ncm ? ' is-current' : '') + '" data-code="' + esc(n.codigo) + '">' +
+          '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
+          '<span class="ncm-option-desc">' + esc(n.descricao) + '</span>' +
+          '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
+        '</button>';
+      }).join('');
+      if (!state.ncms.length) {
+        html += '<div class="ncm-empty">Nenhum NCM cadastrado. Cadastre no menu NCMs.</div>';
+      } else if (!list.length && needle) {
+        html = '<div class="ncm-empty">Nenhum NCM encontrado.</div>';
+      }
+      box.innerHTML = html;
+    }
+
+    box.addEventListener('click', function (ev) {
+      var opt = ev.target.closest('[data-code]');
+      if (!opt) return;
+      var code = opt.getAttribute('data-code');
+      if (!code) {
+        item.ncm = '';
+        toast('NCM removido do item.');
+      } else {
+        var n = state.ncms.filter(function (x) { return x.codigo === code; })[0];
+        item.ncm = code;
+        if (n && !String(item.nome || '').trim()) item.nome = n.descricao;
+        toast('NCM ' + code + ' aplicado ao item.');
+      }
+      d.close();
+      rerenderItems();
+      calcAndPaint();
+      scheduleSave();
+    });
+
+    input.addEventListener('input', function () { paint(input.value); });
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    paint('');
+    d.showModal();
+    input.focus();
+  }
+
+  function openItemPhotoDialog(index) {
+    var item = state.neg && state.neg.payload.itens[index];
+    if (!item) return;
+    var photoData = item.imagem || '';
+
+    dialogEl.innerHTML =
+      '<dialog class="dialog-wide">' +
+        '<div class="dialog-body">' +
+          '<h2>Foto do item</h2>' +
+          '<p class="dialog-sub">A foto aparece na proposta e nos modelos de impressão.</p>' +
+          '<div class="product-photo-row">' +
+            '<div class="product-photo-preview" id="item-photo-preview"></div>' +
+            '<div class="product-photo-copy">' +
+              '<strong>Foto do produto</strong>' +
+              '<p>JPG ou PNG. A imagem é redimensionada para até 900 px.</p>' +
+              '<div class="product-photo-actions">' +
+                '<label class="btn-ghost btn-sm photo-upload">' + ICON.upload + ' Escolher foto' +
+                  '<input type="file" id="item-photo-input" accept="image/*" hidden>' +
+                '</label>' +
+                '<button type="button" class="link-btn" id="item-photo-remove">Remover foto</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="button" class="btn-primary" data-save-photo>Salvar foto</button>' +
+          '</div>' +
+        '</div>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var preview = d.querySelector('#item-photo-preview');
+    var input = d.querySelector('#item-photo-input');
+    var remove = d.querySelector('#item-photo-remove');
+
+    function paint() {
+      if (photoData) {
+        preview.innerHTML = '<img src="' + esc(photoData) + '" alt="Foto do item">';
+        remove.disabled = false;
+      } else {
+        preview.innerHTML = '<span>Sem foto</span>';
+        remove.disabled = true;
+      }
+    }
+
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      imageToDataUrl(file, 900).then(function (data) {
+        photoData = data;
+        input.value = '';
+        paint();
+      }).catch(function (e) {
+        input.value = '';
+        toast(e.message, true);
+      });
+    });
+    remove.addEventListener('click', function () {
+      photoData = '';
+      input.value = '';
+      paint();
+    });
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.querySelector('[data-save-photo]').onclick = function () {
+      item.imagem = photoData;
+      d.close();
+      rerenderItems();
+      calcAndPaint();
+      scheduleSave();
+      toast('Foto do item atualizada.');
+    };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    paint();
+    d.showModal();
+  }
+
+  function itemsTableMarkup(n) {
+    var body = n.payload.itens.length
+      ? n.payload.itens.map(itemRow).join('')
+      : '<tr><td colspan="7"><div class="items-empty">Nenhum item ainda. Use “Adicionar item”.</div></td></tr>';
+    return '<div class="table-wrap"><table class="min-items">' +
+      '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th></th></tr></thead>' +
+      '<tbody id="tbody-items">' + body + '</tbody>' +
+      '<tfoot><tr class="items-total">' +
+        '<td></td>' +
+        '<td>Total <span class="items-total-inline">· FOB <b id="items-total-fob">—</b> · CBM <b id="items-total-cbm">—</b></span></td>' +
+        '<td id="items-total-qty">—</td>' +
+        '<td></td>' +
+        '<td></td>' +
+        '<td></td>' +
+        '<td></td>' +
+      '</tr></tfoot>' +
+    '</table></div>' +
+    '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>';
+  }
+
+  function productKpisMarkup() {
+    return '<div class="prod-kpis">' +
+      '<div class="prod-kpi"><p>Produtos</p><strong id="pk-itens">—</strong><small id="pk-itens-hint">linhas na proforma</small></div>' +
+      '<div class="prod-kpi"><p>Unidades</p><strong id="pk-qtd">—</strong><small>soma das quantidades</small></div>' +
+      '<div class="prod-kpi"><p>FOB total</p><strong id="pk-fob">—</strong><small id="pk-fob-brl">—</small></div>' +
+      '<div class="prod-kpi"><p>CBM total</p><strong id="pk-cbm">—</strong><small id="pk-cbm-hint">—</small></div>' +
+      '<div class="prod-kpi"><p>Peso bruto</p><strong id="pk-peso">—</strong><small id="pk-peso-hint">—</small></div>' +
+      '<div class="prod-kpi" id="pk-ncm-card"><p>Sem NCM</p><strong id="pk-sem-ncm">—</strong><small id="pk-sem-ncm-hint">—</small></div>' +
+      '<div class="prod-kpi"><p>FOB médio / item</p><strong id="pk-medio">—</strong><small>por linha da proforma</small></div>' +
+      '<div class="prod-kpi"><p>Tributos</p><strong id="pk-tributos">—</strong><small>II, IPI, PIS, COFINS, ICMS</small></div>' +
+    '</div>';
+  }
+
   function itemsSection(n) {
+    var missing = n.payload.itens.filter(function (it) { return !it.ncm; }).length;
+    var warning = '';
+    if (!state.ncms.length) {
+      warning = '<p class="note note-warn">Nenhum NCM cadastrado. <button type="button" class="link-btn" data-act="open-ncms">Cadastre o primeiro NCM</button> para que cada produto tenha os seus tributos.</p>';
+    } else if (missing) {
+      warning = '<p class="note note-warn">' + missing + (missing === 1 ? ' produto está' : ' produtos estão') +
+        ' sem NCM e usa' + (missing === 1 ? '' : 'm') + ' as alíquotas antigas da negociação. Selecione um NCM na tabela ou <button type="button" class="link-btn" data-act="open-ncms">cadastre um NCM</button>.</p>';
+    }
+
     return '<section class="card section">' +
       '<div class="section-head">' +
-        '<div class="section-title-row"><h2>Produtos da proforma</h2><span class="count-badge" id="items-count">' + n.payload.itens.length + '</span></div>' +
-        '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-item">' + ICON.plus + ' Adicionar item</button></div>' +
+        '<div>' +
+          '<div class="section-title-row"><h2>Produtos da proforma</h2><span class="count-badge" id="items-count">' + n.payload.itens.length + '</span></div>' +
+          '<p>O NCM de cada item define II, IPI, PIS, COFINS e ICMS. O cadastro de NCM fica em uma tela separada.</p>' +
+        '</div>' +
       '</div>' +
-      '<div class="table-wrap"><table class="min-items">' +
-        '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB unit. (US$)</th><th>FOB total (US$)</th><th>CBM unit.</th><th>Peso bruto unit. (kg)</th><th>CBM total</th><th></th></tr></thead>' +
-        '<tbody id="tbody-items">' + n.payload.itens.map(itemRow).join('') + '</tbody>' +
-        '<tfoot><tr class="items-total">' +
-          '<td></td><td>Total</td>' +
-          '<td id="items-total-qty">—</td>' +
-          '<td></td>' +
-          '<td id="items-total-fob">—</td>' +
-          '<td></td><td></td>' +
-          '<td id="items-total-cbm">—</td>' +
-          '<td></td>' +
-        '</tr></tfoot>' +
-      '</table></div>' +
-      '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
+      warning +
+      productKpisMarkup() +
+      '<div class="items-toolbar">' +
+        '<button type="button" class="btn-ghost btn-sm" data-act="add-item">' + ICON.plus + ' Adicionar item</button>' +
+      '</div>' +
+      '<div id="items-view">' + itemsTableMarkup(n) + '</div>' +
       '<div class="volume-panel" id="volume-panel">' +
         '<div class="volume-top">' +
           '<div>' +
@@ -813,7 +2333,7 @@
         '<div class="volume-track"><span id="volume-fill"></span></div>' +
         '<p class="volume-note" id="volume-note"></p>' +
       '</div>' +
-      '<p class="note">FOB em dólar por unidade. <strong>FOB total</strong> = quantidade × FOB unitário, e os totais gerais aparecem no rodapé da tabela. CBM e peso bruto também são por unidade — o cálculo multiplica pela quantidade e rateia as despesas.</p>' +
+      '<p class="note">FOB em dólar por unidade. <strong>FOB total</strong> = quantidade × FOB unitário. CBM e peso bruto também são por unidade — o cálculo multiplica pela quantidade e rateia as despesas. <strong>O NCM selecionado define os tributos de importação do produto</strong>; clique no NCM para buscar por código ou descrição. A foto do item é usada na proposta e na impressão.</p>' +
     '</section>';
   }
 
@@ -861,20 +2381,104 @@
         '<div><h2>Despesas de nacionalização</h2><p>O frete vem dos parâmetros de carga; as demais despesas são editáveis.</p></div>' +
         '<div class="section-actions"><button type="button" class="btn-ghost btn-sm" data-act="add-exp">' + ICON.plus + ' Adicionar despesa</button></div>' +
       '</div>' +
+      '<div class="exp-toolbar no-print">' +
+        '<div class="exp-toolbar-group">' +
+          '<span class="exp-toolbar-label">Rateio de todas as despesas</span>' +
+          '<select id="bulk-crit" aria-label="Rateio para todas as despesas">' +
+            '<option value="">Escolha o rateio</option>' +
+            '<option value="FOB">FOB (valor)</option>' +
+            '<option value="CBM">CBM (cubagem)</option>' +
+            '<option value="PESO">Peso</option>' +
+            '<option value="QTD">Quantidade</option>' +
+          '</select>' +
+          '<button type="button" class="btn-ghost btn-sm" data-act="apply-crit-all">Aplicar a todas</button>' +
+        '</div>' +
+        '<button type="button" class="btn-ghost btn-sm" data-act="reset-crits">Restaurar rateios padrão</button>' +
+      '</div>' +
       '<div class="table-wrap"><table class="min-exp">' +
         '<thead><tr><th>Despesa</th><th>Valor</th><th>Moeda</th><th>Total (R$)</th><th>Rateio por</th><th></th></tr></thead>' +
         '<tbody id="tbody-exps">' + n.payload.despesas.map(expenseRow).join('') + '</tbody>' +
       '</table></div>' +
       '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>' +
-      '<p class="note"><strong>Frete internacional</strong> = frete por contêiner (parâmetro em Câmbio e carga) × contêineres × câmbio. Rateio: <strong>FOB</strong> = valor da mercadoria · <strong>CBM</strong> = volume · <strong>PESO</strong> = peso bruto · <strong>QTD</strong> = quantidade. <strong>Frete</strong> e <strong>Taxa Siscomex</strong> são linhas fixas do modelo; o Siscomex é editável aqui, o frete vem dos parâmetros.</p>' +
+      '<p class="note"><strong>Frete internacional</strong> = frete por contêiner (parâmetro em Câmbio e carga) × contêineres × câmbio. No modo <strong>compartilhado</strong>, o frete é proporcional à cubagem ocupada. Rateio: <strong>FOB</strong> = valor da mercadoria · <strong>CBM</strong> = volume · <strong>PESO</strong> = peso bruto · <strong>QTD</strong> = quantidade. <strong>Frete</strong> e <strong>Taxa Siscomex</strong> são linhas fixas do modelo; o Siscomex é editável aqui, o frete vem dos parâmetros.</p>' +
     '</section>';
+  }
+
+  function kpisMarkup() {
+    return '<div class="kpis">' +
+      '<div class="kpi"><p>Total da proforma</p><strong id="kpi-fob">—</strong><span class="kpi-fx" id="kpi-fob-brl">—</span><span id="kpi-fob-hint">FOB em US$</span></div>' +
+      '<div class="kpi"><p>Tributos de importação</p><strong id="kpi-tributos">—</strong><span>II, IPI, PIS, COFINS e ICMS</span></div>' +
+      '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
+      '<div class="kpi"><p>Comissão DM Comex</p><strong id="kpi-comissao">—</strong><span id="kpi-comissao-hint">—</span></div>' +
+      '<div class="kpi kpi--dark"><p id="kpi-custo-label">Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
+    '</div>';
+  }
+
+  function resultsSection() {
+    return '<section class="card section">' +
+      '<div class="section-head">' +
+        '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais e em dólar, linha por linha (R$ em cima, US$ embaixo), com tributos de importação e comissão.</p></div>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
+      '<p class="note" id="dm-note"></p>' +
+      '<div class="credit-note" id="credits-note" hidden></div>' +
+    '</section>';
+  }
+
+  function proposalSection() {
+    return '<section class="card section">' +
+      '<div class="section-head">' +
+        '<div><h2>Proposta de custo de aquisição</h2><p>Custo de aquisição item a item e, quando houver margem de repasse, o valor de venda ao cliente.</p></div>' +
+        '<div class="section-actions">' + printPicker() + '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="min-prop" id="tprop"></table></div>' +
+      '<div class="proposal-breakdown">' +
+        '<div class="proposal-line"><span>Mercadoria e despesas</span><strong id="prop-mercadoria">—</strong></div>' +
+        '<div class="proposal-line"><span>Tributos de importação</span><strong id="prop-tributos">—</strong></div>' +
+        '<div class="proposal-line"><span>Comissão DM Comex</span><strong id="prop-comissao">—</strong></div>' +
+        '<div class="proposal-line" id="prop-margem-line" hidden><span id="prop-margem-label">Margem de repasse</span><strong id="prop-margem">—</strong></div>' +
+        '<div class="proposal-line proposal-line--total"><span id="prop-total-label">Total da proposta</span><strong id="prop-total">—</strong></div>' +
+      '</div>' +
+      '<p class="credit-note credit-note--compact" id="prop-credits" hidden></p>' +
+    '</section>';
+  }
+
+  function editorTabs() {
+    return '<div class="editor-tabs no-print" role="tablist" aria-label="Seções da proposta">' +
+      EDITOR_TABS.map(function (t) {
+        return '<button type="button" role="tab" data-editor-tab="' + t.id + '" class="' + (state.editorTab === t.id ? 'is-active' : '') + '">' + t.label + '</button>';
+      }).join('') +
+    '</div>';
+  }
+
+  function editorTabContent(n) {
+    var tab = state.editorTab || 'overview';
+    if (tab === 'params') return paramsSection(n.payload.params);
+    if (tab === 'items') return itemsSection(n);
+    if (tab === 'expenses') return expensesSection(n);
+    if (tab === 'detail') return resultsSection();
+    return kpisMarkup() + proposalSection();
+  }
+
+  function setEditorTab(tab) {
+    if (!state.neg) return;
+    state.editorTab = tab;
+    var content = byId('editor-tab-content');
+    if (content) content.innerHTML = editorTabContent(state.neg);
+    var buttons = document.querySelectorAll('[data-editor-tab]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('is-active', buttons[i].getAttribute('data-editor-tab') === tab);
+    }
+    calcAndPaint();
   }
 
   function renderEditor() {
     token++;
     var n = state.neg;
+    state.editorTab = 'overview';
     document.title = n.titulo + ' · DM Comex';
     paintHeaderUser();
+    paintShell('neg', n.titulo || 'Negociação', { editor: true });
 
     appEl.innerHTML =
       '<div class="wrap">' +
@@ -885,7 +2489,6 @@
           '</div>' +
           '<div class="editor-actions">' +
             '<button type="button" class="btn-ghost btn-sm" data-act="export-one">' + ICON.download + ' Exportar</button>' +
-            '<button type="button" class="btn-ghost btn-sm" data-act="duplicate" data-id="' + esc(n.id) + '">' + ICON.copy + ' Duplicar</button>' +
             printPicker() +
             '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir</button>' +
             '<button type="button" class="btn-ghost btn-sm btn-danger" data-act="delete" data-id="' + esc(n.id) + '">' + ICON.trash + ' Excluir</button>' +
@@ -893,10 +2496,10 @@
         '</div>' +
 
         '<section class="card neg-head">' +
-          '<p class="eyebrow">Negociação</p>' +
           '<input class="title-input" data-meta="titulo" value="' + esc(n.titulo) + '" aria-label="Título da negociação" placeholder="Nome da negociação">' +
+          '<input class="title-sub-input" data-payload="subtitulo" value="' + esc(n.payload && n.payload.subtitulo) + '" aria-label="Subtítulo da proposta" placeholder="Subtítulo da proposta (ex.: Vasos sifonados e cubas de apoio)">' +
           '<div class="meta-grid">' +
-            '<label>Cliente<input data-meta="cliente" value="' + esc(n.cliente) + '" placeholder="Cliente"></label>' +
+            '<label>Cliente' + clientSelectHtml(n.cliente) + '<a class="meta-link" href="#/clientes">Gerenciar clientes</a></label>' +
             '<label>Referência / PI<input data-meta="referencia" value="' + esc(n.referencia) + '" placeholder="Ex.: MT-A261116"></label>' +
             '<label>Data<input type="date" data-meta="data" value="' + esc(n.data) + '"></label>' +
             '<label>Status<select data-meta="status">' +
@@ -907,41 +2510,8 @@
           '</div>' +
         '</section>' +
 
-        '<div class="kpis">' +
-          '<div class="kpi"><p>Total da proforma</p><strong id="kpi-fob">—</strong><span class="kpi-fx" id="kpi-fob-brl">—</span><span id="kpi-fob-hint">FOB em US$</span></div>' +
-          '<div class="kpi"><p>Tributos de importação</p><strong id="kpi-tributos">—</strong><span>II, IPI, PIS, COFINS e ICMS</span></div>' +
-          '<div class="kpi"><p>Mercadoria e despesas</p><strong id="kpi-mercadoria">—</strong><span>FOB + frete + seguro + despesas</span></div>' +
-          '<div class="kpi"><p>Comissão DM Comex</p><strong id="kpi-comissao">—</strong><span id="kpi-comissao-hint">—</span></div>' +
-          '<div class="kpi kpi--dark"><p>Custo total de aquisição</p><strong id="kpi-custo">—</strong><span id="kpi-custo-hint">—</span></div>' +
-        '</div>' +
-
-        paramsSection(n.payload.params) +
-        itemsSection(n) +
-        expensesSection(n) +
-
-        '<section class="card section">' +
-          '<div class="section-head">' +
-            '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais e em dólar, linha por linha (R$ em cima, US$ embaixo), com tributos de importação e comissão.</p></div>' +
-          '</div>' +
-          '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
-          '<p class="note" id="dm-note"></p>' +
-          '<div class="credit-note" id="credits-note" hidden></div>' +
-        '</section>' +
-
-        '<section class="card section">' +
-          '<div class="section-head">' +
-            '<div><h2>Proposta de custo de aquisição</h2><p>Custo total que o cliente vai desembolsar, item a item.</p></div>' +
-            '<div class="section-actions">' + printPicker() + '<button type="button" class="btn-ghost btn-sm" data-act="print">' + ICON.print + ' Imprimir / PDF</button></div>' +
-          '</div>' +
-          '<div class="table-wrap"><table class="min-prop" id="tprop"></table></div>' +
-          '<div class="proposal-breakdown">' +
-            '<div class="proposal-line"><span>Mercadoria e despesas</span><strong id="prop-mercadoria">—</strong></div>' +
-            '<div class="proposal-line"><span>Tributos de importação</span><strong id="prop-tributos">—</strong></div>' +
-            '<div class="proposal-line"><span>Comissão DM Comex</span><strong id="prop-comissao">—</strong></div>' +
-            '<div class="proposal-line proposal-line--total"><span>Total da proposta</span><strong id="prop-total">—</strong></div>' +
-          '</div>' +
-          '<p class="credit-note credit-note--compact" id="prop-credits" hidden></p>' +
-        '</section>' +
+        editorTabs() +
+        '<div id="editor-tab-content">' + editorTabContent(n) + '</div>' +
       '</div>';
 
     calcAndPaint();
@@ -952,6 +2522,10 @@
     var tk = ++token;
     appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Abrindo negociação…</div></main>';
     try {
+      var loads = await Promise.allSettled([ensureNcms(true), ensureClients(true)]);
+      if (tk !== token) return;
+      var failed = loads.filter(function (x) { return x.status === 'rejected'; });
+      if (failed.length) toast('Alguns cadastros não carregaram: ' + msg(failed[0].reason), true);
       var neg = await getNeg(id);
       if (tk !== token) return;
       if (!neg) {
@@ -970,6 +2544,7 @@
 
   function renderNotFound() {
     token++;
+    paintShell('neg', 'Negociação');
     appEl.innerHTML =
       '<main class="wrap" style="padding-top:28px">' +
         '<div class="card error-card">' +
@@ -1000,6 +2575,7 @@
       return '<th class="res-item-head">' +
         '<span class="res-item-code">' + esc(it.cod || 'Item ' + (i + 1)) + '</span>' +
         '<span class="res-item-name" style="max-width:' + nameMax + 'px">' + esc(it.nome || 'Sem descrição') + '</span>' +
+        '<span class="res-item-ncm">NCM ' + esc(it.ncm || '—') + '</span>' +
       '</th>';
     }).join('');
     var head = '<thead><tr>' +
@@ -1007,23 +2583,37 @@
       '<th class="res-total-head">Total</th>' +
     '</tr></thead>';
 
-    var money = function (brl, usd) {
+    var money = function (brl, usd, rate) {
       return '<td class="num">' +
         '<span class="res-money">' +
           '<span class="res-brl">' + Calc.brl(brl) + '</span>' +
           '<span class="res-usd">' + Calc.usd(usd) + '</span>' +
         '</span>' +
+        (rate != null ? '<span class="res-rate">' + Calc.dec(rate, 2) + '%</span>' : '') +
       '</td>';
     };
 
     var sum = function (arr) { return arr.reduce(function (a, b) { return a + b; }, 0); };
 
-    var renderRow = function (label, values, total, kind) {
+    var renderRow = function (label, values, total, kind, rates, note) {
       var cls = 'res-row' + (kind ? ' ' + kind : '');
       return '<tr class="' + cls + '">' +
-        '<td class="res-label">' + esc(label) + '</td>' +
-        values.map(function (v) { return money(v, toUsd(v)); }).join('') +
+        '<td class="res-label">' + esc(label) +
+          (note ? '<span class="res-crit" title="' + esc(note.title) + '">' + esc(note.text) + '</span>' : '') +
+        '</td>' +
+        values.map(function (v, i) { return money(v, toUsd(v), rates ? rates[i] : null); }).join('') +
         money(total, toUsd(total)) + '</tr>';
+    };
+
+    var critInfo = function (crit) {
+      var c = String(crit || '').toUpperCase();
+      var text = c === 'PESO' ? 'Peso' : (c === 'QTD' ? 'Qtd.' : c);
+      var title = c === 'FOB' ? 'Rateado proporcionalmente ao valor FOB de cada item'
+        : c === 'CBM' ? 'Rateado proporcionalmente à cubagem (CBM) de cada item'
+        : c === 'PESO' ? 'Rateado proporcionalmente ao peso bruto de cada item'
+        : c === 'QTD' ? 'Rateado proporcionalmente à quantidade de cada item'
+        : 'Rateio do valor total entre os itens';
+      return { text: 'Rateio ' + text, title: title };
     };
 
     var sectionHead = function (num, title) {
@@ -1038,15 +2628,17 @@
     /* 1. Valor aduaneiro */
     body += sectionHead(1, 'Valor aduaneiro');
     body += renderRow('Valor FOB', r.fob, sum(r.fob));
-    body += renderRow('(+) Frete internacional', r.freight, sum(r.freight));
-    body += renderRow('(+) Seguro', r.insurance, sum(r.insurance));
+    var freightExp = r.exps.filter(function (e) { return e.kind === 'frete'; })[0];
+    body += renderRow('(+) Frete internacional', r.freight, sum(r.freight), null, null,
+      critInfo(freightExp ? freightExp.crit : 'CBM'));
+    body += renderRow('(+) Seguro', r.insurance, sum(r.insurance), null, null, critInfo('FOB'));
     body += renderRow('(=) Subtotal do valor aduaneiro', r.va, sum(r.va), 'res-row--sub');
 
     /* 2. Demais despesas de nacionalização */
     body += sectionHead(2, 'Demais despesas de nacionalização');
     r.exps.forEach(function (e, j) {
       if (e.kind === 'frete') return;
-      body += renderRow(e.nome, r.expenseAlloc[j], r.expenseTotals[j], 'res-row--expense');
+      body += renderRow(e.nome, r.expenseAlloc[j], r.expenseTotals[j], 'res-row--expense', null, critInfo(e.crit));
     });
     body += renderRow('(=) Subtotal das demais despesas', r.otherExpenses, sum(r.otherExpenses), 'res-row--sub');
 
@@ -1055,11 +2647,14 @@
       return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i];
     });
     body += sectionHead(3, 'Impostos de importação');
-    body += renderRow('(+) Imposto de importação (II)', r.ii, sum(r.ii));
-    body += renderRow('(+) IPI', r.ipi, sum(r.ipi));
-    body += renderRow('(+) PIS', r.pis, sum(r.pis));
-    body += renderRow('(+) COFINS', r.cof, sum(r.cof));
-    body += renderRow('(+) ICMS', r.icms, sum(r.icms));
+    var ratesOf = function (key) {
+      return r.itemRates.map(function (x) { return x[key]; });
+    };
+    body += renderRow('(+) Imposto de importação (II)', r.ii, sum(r.ii), null, ratesOf('ii'));
+    body += renderRow('(+) IPI', r.ipi, sum(r.ipi), null, ratesOf('ipi'));
+    body += renderRow('(+) PIS', r.pis, sum(r.pis), null, ratesOf('pis'));
+    body += renderRow('(+) COFINS', r.cof, sum(r.cof), null, ratesOf('cofins'));
+    body += renderRow('(+) ICMS', r.icms, sum(r.icms), null, ratesOf('icms'));
     body += renderRow('(=) Subtotal dos impostos', taxTotals, sum(taxTotals), 'res-row--sub');
 
     /* Custo antes da comissão */
@@ -1084,6 +2679,14 @@
     }
     body += renderRow('(=) CUSTO TOTAL DE AQUISIÇÃO', r.cost, sum(r.cost), 'res-row--total');
 
+    /* 5. Repasse ao cliente (só quando há margem) */
+    if (r.summary.hasMargin) {
+      var pctRepasse = Calc.dec(Calc.num(r.p.margem), 2);
+      body += sectionHead(5, 'Repasse ao cliente');
+      body += renderRow('(+) Margem de repasse (' + pctRepasse + '%)', r.profit, r.profitTotal, 'res-row--expense');
+      body += renderRow('(=) VALOR DE VENDA', r.sale, r.saleTotal, 'res-row--total');
+    }
+
     /* Quantidade e custo unitário */
     body += '<tr class="res-row res-row--qty"><td class="res-label">Quantidade</td>' +
       r.q.map(function (v) { return '<td class="num qty">' + Calc.int(v) + '</td>'; }).join('') +
@@ -1091,26 +2694,36 @@
 
     var unitTotal = r.totalQty ? sum(r.cost) / r.totalQty : 0;
     body += renderRow('Custo unitário de aquisição', r.unit.cost, unitTotal, 'res-row--key');
+    if (r.summary.hasMargin) {
+      var unitSaleTotal = r.totalQty ? r.summary.vendaTotal / r.totalQty : 0;
+      body += renderRow('Preço de venda unitário', r.saleUnit, unitSaleTotal, 'res-row--key');
+    }
 
     return head + '<tbody>' + body + '</tbody>';
   }
 
   function proposalTable(r) {
-    var head = '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>';
+    var hasMargin = r.summary.hasMargin;
+    var head = '<thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th>' +
+      (hasMargin ? '<th>Venda unit.</th><th>Venda total</th>' : '') + '</tr></thead>';
     var rows = r.items.map(function (it, i) {
       return '<tr>' +
         '<td>' + esc(it.cod || '—') + '</td>' +
-        '<td>' + esc(it.nome || '') + '</td>' +
+        '<td><div class="prop-prod-cell">' + (productImageFor(it) ? '<img class="prop-thumb" src="' + esc(productImageFor(it)) + '" alt="">' : '') + '<div>' +
+          esc(it.nome || '') + '<span class="prop-ncm">NCM ' + esc(it.ncm || '—') + '</span>' +
+        '</div></div></td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
         '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
         '<td>' + Calc.brl(r.cost[i]) + '</td>' +
+        (hasMargin ? '<td>' + Calc.brl(r.saleUnit[i]) + '</td><td>' + Calc.brl(r.sale[i]) + '</td>' : '') +
       '</tr>';
     }).join('');
 
-    if (!r.items.length) rows = '<tr class="res-empty"><td colspan="5">Adicione itens para montar a proposta.</td></tr>';
+    if (!r.items.length) rows = '<tr class="res-empty"><td colspan="' + (hasMargin ? 7 : 5) + '">Adicione itens para montar a proposta.</td></tr>';
 
     rows += '<tr class="res-row--strong"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td>' +
-      '<td>' + Calc.brl(r.summary.custoTotal) + '</td></tr>';
+      '<td>' + Calc.brl(r.summary.custoTotal) + '</td>' +
+      (hasMargin ? '<td></td><td>' + Calc.brl(r.summary.vendaTotal) + '</td>' : '') + '</tr>';
 
     return head + '<tbody>' + rows + '</tbody>';
   }
@@ -1139,6 +2752,11 @@
 
   function printKpis(r) {
     var s = r.summary;
+    var darkLabel = s.hasMargin ? 'Valor de venda' : 'Custo total de aquisição';
+    var darkValue = s.hasMargin ? s.vendaTotal : s.custoTotal;
+    var darkHint = s.hasMargin
+      ? 'Custo ' + Calc.brl(s.custoTotal) + ' + margem ' + Calc.dec(s.margem, 2) + '%'
+      : (s.includesDM ? 'Valor já inclui os honorários DM Comex' : 'Valor sem os honorários DM Comex');
     return '<div class="print-kpigrid">' +
       '<div class="print-kpi">' +
         '<span>Total da proforma</span>' +
@@ -1157,9 +2775,9 @@
         '<small>FOB + frete + seguro + despesas</small>' +
       '</div>' +
       '<div class="print-kpi print-kpi--dark">' +
-        '<span>Custo total de aquisição</span>' +
-        '<strong>' + Calc.brl(s.custoTotal) + '</strong>' +
-        '<small>' + (s.includesDM ? 'Valor já inclui os honorários DM Comex' : 'Valor sem os honorários DM Comex') + '</small>' +
+        '<span>' + darkLabel + '</span>' +
+        '<strong>' + Calc.brl(darkValue) + '</strong>' +
+        '<small>' + darkHint + '</small>' +
       '</div>' +
     '</div>';
   }
@@ -1203,13 +2821,22 @@
     return '<div class="print-meta">' +
       '<span><strong>Câmbio</strong> ' + Calc.dec(p.cambio, 2) + '</span>' +
       '<span><strong>Contêineres</strong> ' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</span>' +
-      '<span><strong>II</strong> ' + Calc.dec(p.ii, 2) + '%</span>' +
-      '<span><strong>IPI</strong> ' + Calc.dec(p.ipi, 2) + '%</span>' +
-      '<span><strong>PIS</strong> ' + Calc.dec(p.pis, 2) + '%</span>' +
-      '<span><strong>COFINS</strong> ' + Calc.dec(p.cofins, 2) + '%</span>' +
-      '<span><strong>ICMS</strong> ' + Calc.dec(p.icms, 2) + '%</span>' +
+      '<span><strong>Tributos</strong> por NCM de cada produto</span>' +
       '<span><strong>Comissão</strong> ' + Calc.dec(p.dmpct, 2) + '% (mín. ' + Calc.brl(p.dmmin) + ')</span>' +
+      (Calc.num(p.margem) > 0 ? '<span><strong>Margem de repasse</strong> ' + Calc.dec(p.margem, 2) + '%</span>' : '') +
+      (Calc.num(p.freteCompart) === 1 ? '<span><strong>Frete</strong> proporcional à cubagem</span>' : '') +
     '</div>';
+  }
+
+  function productImageFor(it) {
+    return it.imagem || '';
+  }
+
+  function printProductCell(it) {
+    return '<div class="print-prod-cell"><div>' +
+      esc(it.nome || '') +
+      '<span class="print-ncm">NCM ' + esc(it.ncm || '—') + '</span>' +
+    '</div></div>';
   }
 
   function printAnalitico(n, r) {
@@ -1230,19 +2857,21 @@
     var prodRows = r.items.map(function (it, i) {
       return '<tr>' +
         '<td>' + esc(it.cod || '—') + '</td>' +
-        '<td>' + esc(it.nome || '') + '</td>' +
+        '<td>' + printProductCell(it) + '</td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
         '<td>' + Calc.usd(it.fob) + '</td>' +
         '<td>' + Calc.usd(Calc.num(it.qtd) * Calc.num(it.fob)) + '</td>' +
         '<td>' + Calc.dec(r.cbmTotal[i], 3) + '</td>' +
-        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
-        '<td>' + Calc.brl(r.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(s.hasMargin ? r.saleUnit[i] : r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(s.hasMargin ? r.sale[i] : r.cost[i]) + '</td>' +
       '</tr>';
     }).join('');
+    var totalValue = s.hasMargin ? s.vendaTotal : s.custoTotal;
+    var unitValue = r.totalQty ? totalValue / r.totalQty : 0;
     var prodTotal = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
       '<td></td><td>' + Calc.usd(s.fobTotal) + '</td><td>' + Calc.dec(s.volume, 3) + '</td>' +
-      '<td>' + Calc.brl(r.totalQty ? s.custoTotal / r.totalQty : 0) + '</td>' +
-      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+      '<td>' + Calc.brl(unitValue) + '</td>' +
+      '<td>' + Calc.brl(totalValue) + '</td></tr>';
 
     var taxes = r.items.map(function (_, i) { return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i]; });
     var mem = '';
@@ -1278,14 +2907,25 @@
     }
 
     var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
-    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, toUsd(s.custoTotal), 'print-grand');
+    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, toUsd(s.custoTotal), s.hasMargin ? 'print-subtotal' : 'print-grand');
+    if (s.hasMargin) {
+      mem += sec('5. Repasse ao cliente');
+      mem += moneyRow('(+) Margem de repasse (' + Calc.dec(s.margem, 2) + '%)', s.lucroTotal, toUsd(s.lucroTotal));
+      mem += moneyRow('(=) VALOR DE VENDA', s.vendaTotal, toUsd(s.vendaTotal), 'print-grand');
+    }
     mem += '<tr><td>Quantidade</td><td>' + Calc.int(r.totalQty) + '</td><td></td></tr>';
     mem += moneyRow('Custo unitário de aquisição', unitBrl, c ? unitBrl / c : 0);
+    if (s.hasMargin) {
+      var saleUnitBrl = r.totalQty ? s.vendaTotal / r.totalQty : 0;
+      mem += moneyRow('Preço de venda unitário', saleUnitBrl, c ? saleUnitBrl / c : 0);
+    }
 
     return printHeader(n, 'Demonstrativo analítico de custo') +
       printTitle(n) + printCargo(s) + printKpis(r) + printParams(r) +
       '<h2>Produtos</h2>' +
-      '<table class="print-prod print-prod--full"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB un. US$</th><th>FOB total US$</th><th>CBM total</th><th>Custo un. R$</th><th>Custo total R$</th></tr></thead>' +
+      '<table class="print-prod print-prod--full"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>FOB un. US$</th><th>FOB total US$</th><th>CBM total</th><th>' +
+      (s.hasMargin ? 'Venda un. R$' : 'Custo un. R$') + '</th><th>' +
+      (s.hasMargin ? 'Venda total R$' : 'Custo total R$') + '</th></tr></thead>' +
       '<tbody>' + prodRows + prodTotal + '</tbody></table>' +
       '<h2>Memória de cálculo</h2>' +
       '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
@@ -1306,16 +2946,17 @@
     var taxes = r.items.map(function (_, i) { return r.ii[i] + r.ipi[i] + r.pis[i] + r.cof[i] + r.icms[i]; });
 
     var rows = r.items.map(function (it, i) {
-      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
+      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + printProductCell(it) + '</td>' +
         '<td>' + Calc.int(r.q[i]) + '</td>' +
-        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
-        '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
+        '<td>' + Calc.brl(s.hasMargin ? r.saleUnit[i] : r.unit.cost[i]) + '</td>' +
+        '<td>' + Calc.brl(s.hasMargin ? r.sale[i] : r.cost[i]) + '</td></tr>';
     }).join('');
     if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
-    var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
+    var totalValue = s.hasMargin ? s.vendaTotal : s.custoTotal;
+    var unitBrl = r.totalQty ? totalValue / r.totalQty : 0;
     var totalRow = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
       '<td>' + Calc.brl(unitBrl) + '</td>' +
-      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+      '<td>' + Calc.brl(totalValue) + '</td></tr>';
 
     var mem = '';
     mem += moneyRow('(=) Valor aduaneiro', sum(r.va), 'print-subtotal');
@@ -1323,41 +2964,129 @@
     mem += moneyRow('(=) Impostos de importação', sum(taxes), 'print-subtotal');
     mem += moneyRow('(=) Custo de aquisição (sem comissão)', s.custoBase, 'print-subtotal');
     if (s.includesDM) mem += moneyRow('(=) Comissão DM Comex', s.comissao, 'print-subtotal');
-    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, 'print-grand');
+    mem += moneyRow('(=) CUSTO TOTAL DE AQUISIÇÃO', s.custoTotal, s.hasMargin ? 'print-subtotal' : 'print-grand');
+    if (s.hasMargin) {
+      mem += moneyRow('(+) Margem de repasse (' + Calc.dec(s.margem, 2) + '%)', s.lucroTotal);
+      mem += moneyRow('(=) VALOR DE VENDA', s.vendaTotal, 'print-grand');
+    }
     mem += '<tr><td>Quantidade</td><td>' + Calc.int(r.totalQty) + '</td><td></td></tr>';
-    mem += moneyRow('Custo unitário de aquisição', unitBrl);
+    mem += moneyRow('Custo unitário de aquisição', r.totalQty ? s.custoTotal / r.totalQty : 0);
+    if (s.hasMargin) mem += moneyRow('Preço de venda unitário', r.totalQty ? s.vendaTotal / r.totalQty : 0);
 
     return printHeader(n, 'Resumo de custo de aquisição') +
       printTitle(n) + printCargo(s) + printKpis(r) +
       '<h2>Produtos</h2>' +
-      '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
+      '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>' +
+      (s.hasMargin ? 'Venda un.' : 'Custo unit.') + '</th><th>' +
+      (s.hasMargin ? 'Venda total' : 'Custo total') + '</th></tr></thead>' +
       '<tbody>' + rows + totalRow + '</tbody></table>' +
       '<h2>Resumo por seções</h2>' +
       '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
       printCredits(s) + printFine() + printFooter(n);
   }
 
+  function splitItemName(name) {
+    var s = String(name || '').trim();
+    var m = s.match(/^(.*?)\s*((?:\d+(?:[.,]\d+)?\s*[xX×]\s*){1,2}\d+(?:[.,]\d+)?\s*(?:mm|cm|m)?)$/);
+    if (!m) return { title: s, detail: '' };
+    var detail = m[2].replace(/\s*[xX×]\s*/g, 'x').trim();
+    if (!/(?:^|\s)(?:mm|cm|m)$/i.test(detail)) detail += ' mm';
+    return { title: m[1].trim(), detail: detail };
+  }
+
+  function containerTypeLabel(cbm) {
+    var v = Calc.num(cbm);
+    if (Math.abs(v - 33) < 0.8) return '20 pés';
+    if (Math.abs(v - 67.7) < 0.8) return '40 pés';
+    if (Math.abs(v - 76) < 0.8) return '40 pés (40\'HQ)';
+    if (Math.abs(v - 86) < 0.8) return '45 pés HC';
+    return 'capacidade personalizada';
+  }
+
+  function clientForNeg(n) {
+    if (!n) return null;
+    var list = state.clients || [];
+    var i;
+    if (n.cliente_id) {
+      for (i = 0; i < list.length; i++) if (list[i].id === n.cliente_id) return list[i];
+    }
+    if (n.cliente) {
+      for (i = 0; i < list.length; i++) if (list[i].nome === n.cliente) return list[i];
+    }
+    return null;
+  }
+
   function printSintese(n, r) {
     var s = r.summary;
-    var unitBrl = r.totalQty ? s.custoTotal / r.totalQty : 0;
-    var rows = r.items.map(function (it, i) {
-      return '<tr><td>' + esc(it.cod || '—') + '</td><td>' + esc(it.nome || '') + '</td>' +
-        '<td>' + Calc.int(r.q[i]) + '</td>' +
-        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
-        '<td>' + Calc.brl(r.cost[i]) + '</td></tr>';
-    }).join('');
-    if (!r.items.length) rows = '<tr><td colspan="5">Sem itens.</td></tr>';
-    var totalRow = '<tr class="total"><td></td><td>Total</td><td>' + Calc.int(r.totalQty) + '</td>' +
-      '<td>' + Calc.brl(unitBrl) + '</td>' +
-      '<td>' + Calc.brl(s.custoTotal) + '</td></tr>';
+    var client = clientForNeg(n);
+    var destinatario = client && client.contato ? client.contato : (n.cliente || '—');
+    var subtitulo = (n.payload && n.payload.subtitulo) ? n.payload.subtitulo : (n.titulo || 'Proposta comercial');
+    var hasMargin = s.hasMargin;
+    var totalValue = hasMargin ? s.vendaTotal : s.custoTotal;
 
-    return printHeader(n, 'Síntese do custo de aquisição') +
-      printTitle(n) + printCargo(s) + printKpis(r) +
-      '<h2>Produtos</h2>' +
-      '<table class="print-prod print-prod--summary"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo unit.</th><th>Custo total</th></tr></thead>' +
-      '<tbody>' + rows + totalRow + '</tbody></table>' +
-      '<p class="print-fine">Inclui mercadoria, frete, seguro, despesas de nacionalização, tributos e comissão.</p>' +
-      printFooter(n);
+    var rows = r.items.map(function (it, i) {
+      var d = splitItemName(it.nome);
+      var photo = it.imagem
+        ? '<img src="' + esc(it.imagem) + '" alt="">'
+        : '<span class="pc-photo-empty"></span>';
+      var unit = hasMargin ? r.saleUnit[i] : r.unit.cost[i];
+      var total = hasMargin ? r.sale[i] : r.cost[i];
+      return '<tr' + (i % 2 === 1 ? ' class="pc-row-alt"' : '') + '>' +
+        '<td class="pc-photo">' + photo + '</td>' +
+        '<td class="pc-code">' + esc(it.cod || '—') + '</td>' +
+        '<td class="pc-desc"><strong>' + esc(d.title || 'Sem descrição') + '</strong>' +
+          (d.detail ? '<span>' + esc(d.detail) + '</span>' : '') + '</td>' +
+        '<td class="pc-qty">' + Calc.int(r.q[i]) + '</td>' +
+        '<td class="pc-money">' + Calc.brl(unit) + '</td>' +
+        '<td class="pc-money pc-line-total">' + Calc.brl(total) + '</td>' +
+      '</tr>';
+    }).join('');
+
+    if (!r.items.length) rows = '<tr><td colspan="6" class="pc-empty">Nenhum item na proposta.</td></tr>';
+
+    var nCont = s.containers || 1;
+    var contLabel = containerTypeLabel(s.cbmPorContainer);
+    var containerPhrase = 'Preços e quantidades referentes a ' + Calc.int(nCont) +
+      (nCont === 1 ? ' contêiner completo' : ' contêineres completos') + ' de ' + contLabel;
+
+    var notes = '<div class="pc-notes">' +
+      '<p>Torneiras exibidas nas fotos das cubas são ilustrativas e não estão inclusas. Valores em reais (R$).</p>' +
+      '<p><strong>Observação:</strong> a partir de 1 contêiner de 40 pés, é possível aplicar a logo da marca própria nos produtos.</p>' +
+      '<p><strong>Observação:</strong> as quantidades dos produtos podem ser alteradas e reconfiguradas a pedido do cliente, e os preços serão recalculados em função da quantidade por produto e da cubagem utilizada no contêiner.</p>' +
+    '</div>';
+
+    return '<div class="pc">' +
+      '<div class="pc-top">' +
+        '<div class="pc-brand"><span class="pc-dots"><i></i><i></i><i></i></span><strong>D M C O M E X</strong></div>' +
+        '<span class="pc-doc">Proposta comercial</span>' +
+      '</div>' +
+      '<p class="pc-eyebrow">Importação · Proposta comercial</p>' +
+      '<h1 class="pc-title">Proposta comercial</h1>' +
+      '<p class="pc-subtitle">' + esc(subtitulo) + '</p>' +
+      '<div class="pc-info">' +
+        '<div><span>Destinatário</span><strong>' + esc(destinatario) + '</strong></div>' +
+        '<div><span>Contato</span><strong>' + esc(PRINT_CONTACT.nome) + '</strong><em>' + esc(PRINT_CONTACT.telefone) + '</em></div>' +
+        '<div><span>Data</span><strong>' + fmtDate(n.data) + '</strong></div>' +
+      '</div>' +
+      '<h2 class="pc-section">Produtos da proposta</h2>' +
+      '<table class="pc-table">' +
+        '<thead><tr><th>Foto</th><th>Cód.</th><th>Descrição</th><th>Qtd</th><th>Preço unit.</th><th>Preço total</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+        '<tfoot><tr class="pc-total-row"><td colspan="3">Total</td><td>' + Calc.int(r.totalQty) + '</td><td></td><td>' + Calc.brl(totalValue) + '</td></tr></tfoot>' +
+      '</table>' +
+      notes +
+      '<div class="pc-highlight">' +
+        '<div><span class="pc-highlight-label">Valor total da proposta</span><strong class="pc-highlight-value">' + Calc.brl(totalValue) + '</strong></div>' +
+        '<div class="pc-highlight-right"><strong>' + Calc.int(r.totalQty) + ' unidades · ' + Calc.int(r.items.length) + (r.items.length === 1 ? ' item' : ' itens') + '</strong><p>' + esc(containerPhrase) + '</p></div>' +
+      '</div>' +
+      '<div class="pc-conditions">' +
+        '<div><span>ICMS interestadual</span><strong>' + Calc.dec(Calc.num(r.p.icmsInter), 2) + '%</strong><em>Alíquota interestadual</em></div>' +
+        '<div><span>Frete</span><strong>Não incluso</strong><em>A ser contratado pelo comprador</em></div>' +
+        '<div><span>Preços</span><strong>Sujeitos a alteração</strong><em>DM Comex</em></div>' +
+      '</div>' +
+      '<div class="pc-footer"><span>DM Comex · Proposta emitida em ' + fmtDate(n.data) + ' · Valores sujeitos a alteração.</span><span>Página 1</span></div>' +
+      '<div class="pc-colors"><i></i><i></i><i></i></div>' +
+    '</div>';
   }
 
   function paintPrint(r) {
@@ -1434,20 +3163,25 @@
       } else {
         note.textContent = 'Sobram ' + Calc.dec(cap - vol, 1) + ' m³ · ' + Calc.int(pct) + '% ocupado.';
       }
+      if (s.freteCompart) {
+        note.textContent += ' Frete cobrado como ' + Calc.dec(s.freteContainers, 2) + ' de ' +
+          Calc.int(s.containers) + (s.containers === 1 ? ' contêiner.' : ' contêineres.');
+      }
     }
   }
 
   function calcAndPaint() {
     var n = state.neg;
     if (!n) return;
-    var r = Calc.compute(n.payload);
+    var r = Calc.compute(n.payload, { ncms: state.ncms });
     var s = r.summary;
 
     n.itens_count = s.itens;
-    n.total_venda = s.custoTotal;
+    n.total_venda = s.hasMargin ? s.vendaTotal : s.custoTotal;
 
     var kc = byId('kpi-custo');
     var kch = byId('kpi-custo-hint');
+    var kcl = byId('kpi-custo-label');
     var kf = byId('kpi-fob');
     var kfh = byId('kpi-fob-hint');
     var kfb = byId('kpi-fob-brl');
@@ -1455,8 +3189,13 @@
     var kt = byId('kpi-tributos');
     var kcom = byId('kpi-comissao');
     var kcomh = byId('kpi-comissao-hint');
-    if (kc) kc.textContent = Calc.brl(s.custoTotal);
-    if (kch) kch.textContent = s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex';
+    if (kcl) kcl.textContent = s.hasMargin ? 'Valor de venda' : 'Custo total de aquisição';
+    if (kc) kc.textContent = Calc.brl(s.hasMargin ? s.vendaTotal : s.custoTotal);
+    if (kch) {
+      kch.textContent = s.hasMargin
+        ? 'custo ' + Calc.brl(s.custoTotal) + ' + margem ' + Calc.dec(s.margem, 2) + '%'
+        : (s.includesDM ? 'com comissão DM Comex' : 'sem comissão DM Comex');
+    }
     if (kf) kf.textContent = Calc.usd(s.fobTotal);
     if (kfb) kfb.textContent = '≈ ' + Calc.brl(s.fobBrl);
     if (kfh) kfh.textContent = Calc.int(s.itens) + (s.itens === 1 ? ' item' : ' itens') + ' · ' + Calc.int(r.totalQty) + ' un';
@@ -1493,6 +3232,40 @@
     var ftCbm = byId('items-total-cbm');
     if (ftCbm) ftCbm.textContent = Calc.dec(s.volume, 2);
 
+    var semNcm = n.payload.itens.filter(function (it) { return !it.ncm; }).length;
+    var pkItens = byId('pk-itens');
+    if (pkItens) pkItens.textContent = Calc.int(s.itens);
+    var pkItensHint = byId('pk-itens-hint');
+    if (pkItensHint) pkItensHint.textContent = s.itens === 1 ? 'linha na proforma' : 'linhas na proforma';
+    var pkQtd = byId('pk-qtd');
+    if (pkQtd) pkQtd.textContent = Calc.int(r.totalQty);
+    var pkFob = byId('pk-fob');
+    if (pkFob) pkFob.textContent = Calc.usd(s.fobTotal);
+    var pkFobBrl = byId('pk-fob-brl');
+    if (pkFobBrl) pkFobBrl.textContent = '~ ' + Calc.brl(s.fobBrl);
+    var pkCbm = byId('pk-cbm');
+    if (pkCbm) pkCbm.textContent = Calc.dec(s.volume, 2) + ' m³';
+    var pkCbmHint = byId('pk-cbm-hint');
+    if (pkCbmHint) {
+      pkCbmHint.textContent = s.capacidade > 0
+        ? Calc.int((s.volume / s.capacidade) * 100) + '% da capacidade'
+        : 'capacidade não informada';
+    }
+    var pkPeso = byId('pk-peso');
+    if (pkPeso) pkPeso.textContent = s.pesoTotal >= 1000 ? Calc.dec(s.pesoTotal / 1000, 2) + ' t' : Calc.int(s.pesoTotal) + ' kg';
+    var pkPesoHint = byId('pk-peso-hint');
+    if (pkPesoHint) pkPesoHint.textContent = Calc.int(s.pesoTotal) + ' kg no total';
+    var pkSem = byId('pk-sem-ncm');
+    if (pkSem) pkSem.textContent = Calc.int(semNcm);
+    var pkSemHint = byId('pk-sem-ncm-hint');
+    if (pkSemHint) pkSemHint.textContent = semNcm ? 'usando alíquotas antigas' : 'todos com NCM';
+    var pkNcmCard = byId('pk-ncm-card');
+    if (pkNcmCard) pkNcmCard.classList.toggle('is-warn', semNcm > 0);
+    var pkMedio = byId('pk-medio');
+    if (pkMedio) pkMedio.textContent = Calc.usd(s.itens ? s.fobTotal / s.itens : 0);
+    var pkTributos = byId('pk-tributos');
+    if (pkTributos) pkTributos.textContent = Calc.brl(s.tributos);
+
     paintVolume(s);
     syncContainerSelect();
     updateContainerError();
@@ -1507,7 +3280,15 @@
     if (tprop) tprop.innerHTML = proposalTable(r);
 
     var propTotal = byId('prop-total');
-    if (propTotal) propTotal.textContent = Calc.brl(s.custoTotal);
+    if (propTotal) propTotal.textContent = Calc.brl(s.hasMargin ? s.vendaTotal : s.custoTotal);
+    var propTotalLabel = byId('prop-total-label');
+    if (propTotalLabel) propTotalLabel.textContent = s.hasMargin ? 'Total de venda' : 'Total da proposta';
+    var propMargemLine = byId('prop-margem-line');
+    if (propMargemLine) propMargemLine.hidden = !s.hasMargin;
+    var propMargem = byId('prop-margem');
+    if (propMargem) propMargem.textContent = Calc.brl(s.lucroTotal);
+    var propMargemLabel = byId('prop-margem-label');
+    if (propMargemLabel) propMargemLabel.textContent = 'Margem de repasse (' + Calc.dec(s.margem, 2) + '%)';
 
     var propMerc = byId('prop-mercadoria');
     if (propMerc) propMerc.textContent = Calc.brl(s.mercadoria);
@@ -1588,17 +3369,24 @@
       if (ex) { ex[d.f] = t.value; return true; }
       return false;
     }
+    if (Object.prototype.hasOwnProperty.call(d, 'payload')) {
+      n.payload[d.payload] = t.value;
+      return true;
+    }
     if (d.meta) {
       n[d.meta] = t.value;
+      if (d.meta === 'cliente') {
+        var cli = state.clients.filter(function (c) { return c.nome === t.value; })[0];
+        n.cliente_id = cli ? cli.id : null;
+      }
       return true;
     }
     return false;
   }
 
   function rerenderItems() {
-    var body = byId('tbody-items');
-    if (!body) return;
-    body.innerHTML = state.neg.payload.itens.map(itemRow).join('');
+    var view = byId('items-view');
+    if (view && state.neg) view.innerHTML = itemsTableMarkup(state.neg);
     var count = byId('items-count');
     if (count) count.textContent = String(state.neg.payload.itens.length);
   }
@@ -1611,16 +3399,97 @@
 
   function addItem() {
     if (!state.neg) return;
-    state.neg.payload.itens.push({ cod: '', nome: '', qtd: 1, fob: 0, cbm: 0, kg: 0 });
+    state.neg.payload.itens.push({ cod: '', nome: '', ncm: '', productId: '', imagem: '', qtd: 1, fob: 0, cbm: 0, kg: 0 });
     rerenderItems();
     calcAndPaint();
     scheduleSave();
-    var rows = appEl.querySelectorAll('#tbody-items tr');
-    var last = rows[rows.length - 1];
-    if (last) {
-      var input = last.querySelector('input[data-f="cod"]');
-      if (input) input.focus();
+    var inputs = appEl.querySelectorAll('#items-view input[data-f="cod"]');
+    var lastInput = inputs[inputs.length - 1];
+    if (lastInput) lastInput.focus();
+  }
+
+  function addItemFromProduct(p) {
+    if (!state.neg || !p) return;
+    state.neg.payload.itens.push({
+      cod: p.codigo,
+      nome: p.nome,
+      ncm: p.ncm || '',
+      productId: p.id,
+      imagem: p.imagem || '',
+      qtd: 1,
+      fob: p.fob || 0,
+      cbm: p.cbm || 0,
+      kg: p.kg || 0
+    });
+    rerenderItems();
+    calcAndPaint();
+    scheduleSave();
+    toast('Produto ' + p.codigo + ' adicionado.');
+  }
+
+  async function openProductPicker() {
+    if (!state.neg) return;
+    try {
+      await ensureProducts(true);
+    } catch (e) {
+      toast('Erro ao carregar produtos: ' + msg(e), true);
     }
+
+    dialogEl.innerHTML =
+      '<dialog>' +
+        '<div class="dialog-body">' +
+          '<h2>Adicionar produto</h2>' +
+          '<p class="dialog-sub">Escolha um produto do cadastro. A quantidade e o FOB podem ser ajustados na proposta.</p>' +
+          '<input class="ncm-search product-search" id="product-pick-search" type="search" placeholder="Buscar por código, descrição ou NCM">' +
+          '<div class="product-pick-list" id="product-pick-list"></div>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-cancel>Fechar</button>' +
+            '<a class="btn-primary" href="#/produtos" data-manage-products>Gerenciar produtos</a>' +
+          '</div>' +
+        '</div>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.querySelector('[data-manage-products]').onclick = function () { d.close(); };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+
+    function paint(q) {
+      var needle = String(q || '').trim().toLowerCase();
+      var list = state.products.filter(function (p) {
+        return !needle || p.codigo.toLowerCase().indexOf(needle) >= 0 ||
+          p.nome.toLowerCase().indexOf(needle) >= 0 || p.ncm.toLowerCase().indexOf(needle) >= 0;
+      });
+      var box = d.querySelector('#product-pick-list');
+      if (!list.length) {
+        box.innerHTML = '<div class="ncm-empty">Nenhum produto encontrado. Cadastre no menu Produtos.</div>';
+        return;
+      }
+      box.innerHTML = list.map(function (p) {
+        var thumb = p.imagem
+          ? '<img class="product-pick-thumb" src="' + esc(p.imagem) + '" alt="">'
+          : '<span class="product-pick-thumb product-pick-thumb--empty">—</span>';
+        return '<button type="button" class="product-pick-item" data-pid="' + esc(p.id) + '">' +
+          '<span class="product-pick-top"><b>' + esc(p.codigo) + '</b><span>NCM ' + esc(p.ncm || '—') + '</span></span>' +
+          '<span class="product-pick-main">' + thumb + '<span class="product-pick-name">' + esc(p.nome) + '</span></span>' +
+          '<span class="product-pick-meta">FOB ' + Calc.usd(p.fob) + ' · ' + Calc.dec(p.cbm, 3) + ' m³ · ' + Calc.dec(p.kg, 1) + ' kg</span>' +
+        '</button>';
+      }).join('');
+    }
+
+    var input = d.querySelector('#product-pick-search');
+    input.addEventListener('input', function () { paint(input.value); });
+    d.querySelector('#product-pick-list').addEventListener('click', function (e) {
+      var item = e.target.closest('[data-pid]');
+      if (!item) return;
+      var p = state.products.filter(function (x) { return x.id === item.getAttribute('data-pid'); })[0];
+      if (!p) return;
+      addItemFromProduct(p);
+      d.close();
+    });
+    paint('');
+    d.showModal();
+    input.focus();
   }
 
   function removeItem(index) {
@@ -1654,6 +3523,34 @@
     rerenderExpenses();
     calcAndPaint();
     scheduleSave();
+  }
+
+  function applyCritAll() {
+    if (!state.neg) return;
+    var sel = byId('bulk-crit');
+    var crit = sel ? sel.value : '';
+    if (!crit) {
+      toast('Escolha o rateio que deseja aplicar a todas as despesas.', true);
+      return;
+    }
+    state.neg.payload.despesas.forEach(function (e) { e.crit = crit; });
+    rerenderExpenses();
+    calcAndPaint();
+    scheduleSave();
+    toast('Rateio ' + crit + ' aplicado a todas as despesas.');
+  }
+
+  function resetExpenseCrits() {
+    if (!state.neg) return;
+    var defaults = {};
+    Calc.DEFAULT_EXPENSES.forEach(function (e) { defaults[e.id] = e.crit; });
+    state.neg.payload.despesas.forEach(function (e) { e.crit = defaults[e.id] || 'CBM'; });
+    var sel = byId('bulk-crit');
+    if (sel) sel.value = '';
+    rerenderExpenses();
+    calcAndPaint();
+    scheduleSave();
+    toast('Rateios restaurados para o padrão.');
   }
 
   function openNewDialog() {
@@ -1694,7 +3591,7 @@
           cliente: String(f.cliente.value).trim(),
           referencia: String(f.referencia.value).trim(),
           data: f.data.value || todayISO()
-        }, [{ cod: '', nome: '', qtd: 1, fob: 0, cbm: 0, kg: 0 }]);
+        }, [{ cod: '', nome: '', ncm: '', productId: '', imagem: '', qtd: 1, fob: 0, cbm: 0, kg: 0 }]);
         await createNeg(neg);
         d.close();
         toast('Negociação criada.');
@@ -1738,28 +3635,6 @@
       });
       d.showModal();
     });
-  }
-
-  async function duplicateNeg(id) {
-    try {
-      if (state.neg && state.neg.id === id) await flushSave();
-      var src = await getNeg(id);
-      if (!src) throw new Error('negociação não encontrada.');
-      var copy = normalizeNeg(clone(src));
-      copy.id = newId();
-      copy.titulo = src.titulo + ' (cópia)';
-      copy.created_at = copy.updated_at = new Date().toISOString();
-      await createNeg(copy);
-      toast('Negociação duplicada.');
-      if (location.hash.indexOf('#/n/') === 0) {
-        location.hash = '#/n/' + encodeURIComponent(copy.id);
-        if (state.neg && state.neg.id === copy.id) openNeg(copy.id);
-      } else {
-        await loadList();
-      }
-    } catch (e) {
-      toast('Não foi possível duplicar: ' + msg(e), true);
-    }
   }
 
   async function removeNeg(id) {
@@ -1840,8 +3715,35 @@
      eventos
      ===================================================================== */
 
+  var menuToggle = byId('menu-toggle');
+  if (menuToggle) menuToggle.addEventListener('click', toggleSidebar);
+  var sidebarBackdrop = byId('sidebar-backdrop');
+  if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+  var sidebarLinks = document.querySelectorAll('.sidebar-link[href]');
+  for (var sl = 0; sl < sidebarLinks.length; sl++) {
+    sidebarLinks[sl].addEventListener('click', closeSidebar);
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') closeSidebar();
+  });
+
   appEl.addEventListener('input', function (ev) {
     var t = ev.target;
+    if (t && t.id === 'ncm-query') {
+      state.ncmQuery = t.value;
+      paintNcmTable();
+      return;
+    }
+    if (t && t.id === 'product-query') {
+      state.productQuery = t.value;
+      paintProductsTable();
+      return;
+    }
+    if (t && t.id === 'client-query') {
+      state.clientQuery = t.value;
+      paintClientsTable();
+      return;
+    }
     if (!state.neg || !t || !t.dataset) return;
     if (!applyField(t)) return;
     calcAndPaint();
@@ -1859,11 +3761,17 @@
       return;
     }
 
+    if (t.hasAttribute && t.hasAttribute('data-filter')) {
+      state.filters[t.getAttribute('data-filter')] = t.value;
+      renderList();
+      return;
+    }
+
     if (t.hasAttribute && t.hasAttribute('data-print-model')) {
       state.printModel = t.value;
       var modelSelects = appEl.querySelectorAll('[data-print-model]');
       for (var mi = 0; mi < modelSelects.length; mi++) modelSelects[mi].value = state.printModel;
-      if (state.neg) paintPrint(Calc.compute(state.neg.payload));
+      if (state.neg) paintPrint(Calc.compute(state.neg.payload, { ncms: state.ncms }));
       return;
     }
 
@@ -1885,11 +3793,17 @@
   });
 
   document.addEventListener('click', function (ev) {
+    var tabBtn = ev.target.closest ? ev.target.closest('[data-editor-tab]') : null;
+    if (tabBtn) {
+      ev.preventDefault();
+      setEditorTab(tabBtn.getAttribute('data-editor-tab'));
+      return;
+    }
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
 
-    if (act === 'nova') { ev.preventDefault(); openNewDialog(); }
+    if (act === 'nova') { ev.preventDefault(); closeSidebar(); openNewDialog(); }
     else if (act === 'logout') { ev.preventDefault(); signOut(); }
     else if (act === 'retry') { ev.preventDefault(); loadList(); }
     else if (act === 'seed') { ev.preventDefault(); seedExample(); }
@@ -1898,14 +3812,45 @@
     else if (act === 'export-one') { ev.preventDefault(); exportOne(); }
     else if (act === 'print') {
       ev.preventDefault();
-      if (state.neg) paintPrint(Calc.compute(state.neg.payload));
+      if (state.neg) paintPrint(Calc.compute(state.neg.payload, { ncms: state.ncms }));
       window.print();
     }
+    else if (act === 'open-ncms') { ev.preventDefault(); goNcms(); }
+    else if (act === 'new-ncm') { ev.preventDefault(); openNcmDialog(null); }
+    else if (act === 'edit-ncm') {
+      ev.preventDefault();
+      var ncmEdit = state.ncms.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0];
+      if (ncmEdit) openNcmDialog(ncmEdit);
+    }
+    else if (act === 'delete-ncm') { ev.preventDefault(); deleteNcmFlow(el.getAttribute('data-id')); }
+    else if (act === 'add-product-item') { ev.preventDefault(); openProductPicker(); }
+    else if (act === 'new-product-registry') { ev.preventDefault(); openProductDialog(null); }
+    else if (act === 'edit-product-registry') {
+      ev.preventDefault();
+      var prodEdit = state.products.filter(function (p) { return p.id === el.getAttribute('data-id'); })[0];
+      if (prodEdit) openProductDialog(prodEdit);
+    }
+    else if (act === 'delete-product-registry') { ev.preventDefault(); deleteProductFlow(el.getAttribute('data-id')); }
+    else if (act === 'new-client-registry') { ev.preventDefault(); openClientDialog(null); }
+    else if (act === 'edit-client-registry') {
+      ev.preventDefault();
+      var clientEdit = state.clients.filter(function (c) { return c.id === el.getAttribute('data-id'); })[0];
+      if (clientEdit) openClientDialog(clientEdit);
+    }
+    else if (act === 'delete-client-registry') { ev.preventDefault(); deleteClientFlow(el.getAttribute('data-id')); }
+    else if (act === 'clear-filters') {
+      ev.preventDefault();
+      state.filters = { cliente: '', ncm: '', status: '' };
+      renderList();
+    }
+    else if (act === 'pick-item-ncm') { ev.preventDefault(); openItemNcmPicker(Number(el.getAttribute('data-i'))); }
+    else if (act === 'item-photo') { ev.preventDefault(); openItemPhotoDialog(Number(el.getAttribute('data-i'))); }
     else if (act === 'add-item') { ev.preventDefault(); addItem(); }
     else if (act === 'add-exp') { ev.preventDefault(); addExpense(); }
+    else if (act === 'apply-crit-all') { ev.preventDefault(); applyCritAll(); }
+    else if (act === 'reset-crits') { ev.preventDefault(); resetExpenseCrits(); }
     else if (act === 'del-item') { ev.preventDefault(); removeItem(Number(el.getAttribute('data-i'))); }
     else if (act === 'del-exp') { ev.preventDefault(); removeExpense(Number(el.getAttribute('data-i'))); }
-    else if (act === 'duplicate') { ev.preventDefault(); duplicateNeg(el.getAttribute('data-id')); }
     else if (act === 'delete') { ev.preventDefault(); removeNeg(el.getAttribute('data-id')); }
   });
 
@@ -1931,8 +3876,21 @@
     if (tk !== token) return;
 
     if (CLOUD && !state.user) {
-      if (location.hash.indexOf('#/n/') === 0) state.afterLogin = location.hash;
+      if (location.hash.indexOf('#/n/') === 0 ||
+          location.hash.indexOf('#/ncms') === 0 ||
+          location.hash.indexOf('#/clientes') === 0) {
+        state.afterLogin = location.hash;
+      }
       renderLogin();
+      return;
+    }
+
+    if (location.hash.indexOf('#/ncms') === 0) {
+      renderNcmScreen();
+      return;
+    }
+    if (location.hash.indexOf('#/clientes') === 0) {
+      renderClientsScreen();
       return;
     }
 

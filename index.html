@@ -17,12 +17,51 @@
 </head>
 <body>
 
-<header class="site-header no-print">
-  <div class="wrap header-inner">
+<aside class="sidebar no-print" id="sidebar" aria-label="Menu principal">
+  <div class="sidebar-brand">
     <a class="logo" href="#/" aria-label="DM Comex — início">
       <span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>
       <span class="logo-word">DM COMEX</span>
     </a>
+    <span class="sidebar-tagline">Gestão de importação</span>
+  </div>
+
+  <nav class="sidebar-nav">
+    <p class="sidebar-label">Operação</p>
+    <a class="sidebar-link" href="#/clientes" data-nav="cli">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      Clientes
+    </a>
+    <a class="sidebar-link" href="#/" data-nav="neg">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>
+      Negociações
+    </a>
+    <a class="sidebar-link" href="#/ncms" data-nav="ncm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7" cy="7" r="1"/></svg>
+      NCMs e tributos
+    </a>
+
+    <p class="sidebar-label sidebar-label--gap">Em breve</p>
+    <span class="sidebar-link is-disabled" aria-disabled="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+      Relatórios
+    </span>
+  </nav>
+</aside>
+<div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+<header class="site-header no-print">
+  <div class="wrap header-inner">
+    <div class="header-left">
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <a class="logo" href="#/" aria-label="DM Comex — início">
+        <span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>
+        <span class="logo-word">DM COMEX</span>
+      </a>
+      <span class="header-context" id="header-context"></span>
+    </div>
     <div class="header-right">
       <span class="header-tag">Custo de aquisição</span>
       <div class="header-user" id="header-user"></div>
