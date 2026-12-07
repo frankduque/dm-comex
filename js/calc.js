@@ -96,6 +96,27 @@
     }).format(num(v));
   }
 
+  function pickRate(override, ncmValue, paramValue) {
+    if (override != null && override !== '') return num(override);
+    if (ncmValue != null && ncmValue !== '') return num(ncmValue);
+    return num(paramValue);
+  }
+
+  function ratesFor(ncm, params, item) {
+    var ov = item && item.tributos && typeof item.tributos === 'object' ? item.tributos : {};
+    var n = ncm || {};
+    var p = params || {};
+    var hasOverride = Object.keys(ov).length > 0;
+    return {
+      ii: pickRate(ov.ii, n.ii, p.ii),
+      ipi: pickRate(ov.ipi, n.ipi, p.ipi),
+      pis: pickRate(ov.pis, n.pis, p.pis),
+      cofins: pickRate(ov.cofins, n.cofins, p.cofins),
+      icms: pickRate(ov.icms, n.icms, p.icms),
+      source: hasOverride ? 'item' : (ncm ? 'ncm' : 'legacy')
+    };
+  }
+
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
 
   function compute(payload, options) {
@@ -130,16 +151,7 @@
        antigos da negociação (compatibilidade com propostas já salvas). */
     var itemRates = items.map(function (it) {
       var n = it.ncm ? ncmMap[String(it.ncm)] : null;
-      if (n) {
-        return {
-          ii: num(n.ii), ipi: num(n.ipi), pis: num(n.pis),
-          cofins: num(n.cofins), icms: num(n.icms), source: 'ncm'
-        };
-      }
-      return {
-        ii: num(p.ii), ipi: num(p.ipi), pis: num(p.pis),
-        cofins: num(p.cofins), icms: num(p.icms), source: 'legacy'
-      };
+      return ratesFor(n, p, it);
     });
 
     function share(k) {
@@ -366,6 +378,7 @@
     usd: usd,
     int: int,
     dec: dec,
+    ratesFor: ratesFor,
     clone: clone
   };
 })(typeof window !== 'undefined' ? window : globalThis);

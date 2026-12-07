@@ -72,6 +72,11 @@
     printModel: 'analitico',
     editorTab: 'overview',
     ncms: [],
+    ncmRows: [],
+    ncmTotal: 0,
+    ncmPage: 1,
+    ncmPageSize: 50,
+    ncmSearchTimer: null,
     products: [],
     clients: [],
     ncmQuery: '',
@@ -190,6 +195,14 @@
     if (Calc.num(params.cont) < 1) params.cont = 1;
 
     var itens = (Array.isArray(pl.itens) ? pl.itens : []).map(function (it) {
+      var tributos = null;
+      if (it.tributos && typeof it.tributos === 'object') {
+        var clean = {};
+        ['ii', 'ipi', 'pis', 'cofins', 'icms'].forEach(function (k) {
+          if (it.tributos[k] != null && it.tributos[k] !== '') clean[k] = Calc.num(it.tributos[k]);
+        });
+        if (Object.keys(clean).length) tributos = clean;
+      }
       return {
         cod: it.cod == null ? '' : String(it.cod),
         nome: it.nome == null ? '' : String(it.nome),
@@ -199,7 +212,8 @@
         qtd: it.qtd == null ? 0 : it.qtd,
         fob: it.fob == null ? 0 : it.fob,
         cbm: it.cbm == null ? 0 : it.cbm,
-        kg: it.kg == null ? 0 : it.kg
+        kg: it.kg == null ? 0 : it.kg,
+        tributos: tributos
       };
     });
 
@@ -370,17 +384,24 @@
      cadastro de NCM (global, separado das negociações)
      ===================================================================== */
 
+  function numOrNull(v) {
+    if (v == null || v === '') return null;
+    return Calc.num(v);
+  }
+
   function normalizeNcm(raw) {
     raw = raw || {};
     return {
       id: raw.id || newId(),
       codigo: String(raw.codigo == null ? '' : raw.codigo).trim(),
       descricao: String(raw.descricao == null ? '' : raw.descricao).trim(),
+      descricao_completa: String(raw.descricao_completa == null ? '' : raw.descricao_completa).trim(),
       ii: Calc.num(raw.ii),
       ipi: Calc.num(raw.ipi),
-      pis: Calc.num(raw.pis),
-      cofins: Calc.num(raw.cofins),
-      icms: Calc.num(raw.icms)
+      pis: numOrNull(raw.pis),
+      cofins: numOrNull(raw.cofins),
+      icms: numOrNull(raw.icms),
+      fonte: String(raw.fonte == null ? '' : raw.fonte).trim()
     };
   }
 
@@ -415,6 +436,64 @@
     return (res.data || []).map(normalizeNcm);
   }
 
+  async function searchNcmsCloud(query, limit) {
+    var q = String(query || '').trim();
+    var req = sb.from('ncms').select('*').order('codigo', { ascending: true }).limit(limit || 40);
+    if (q) req = req.ilike('busca', '%' + q.toLowerCase() + '%');
+    var res = await req;
+    if (res.error) throw res.error;
+    return (res.data || []).map(normalizeNcm);
+  }
+
+  async function getNcmsByCodes(codes) {
+    var unique = [];
+    (codes || []).forEach(function (c) {
+      c = c == null ? '' : String(c);
+      if (c && unique.indexOf(c) < 0) unique.push(c);
+    });
+    if (!unique.length) return [];
+    var res = await sb.from('ncms').select('*').in('codigo', unique);
+    if (res.error) throw res.error;
+    return (res.data || []).map(normalizeNcm);
+  }
+
+  async function listNcmsPage(query, page, pageSize) {
+    var q = String(query || '').trim();
+    var size = pageSize || 50;
+    var from = (Math.max(page || 1, 1) - 1) * size;
+    var to = from + size - 1;
+    var req = sb.from('ncms').select('*', { count: 'exact' })
+      .order('codigo', { ascending: true }).range(from, to);
+    if (q) req = req.ilike('busca', '%' + q.toLowerCase() + '%');
+    var res = await req;
+    if (res.error) throw res.error;
+    return { rows: (res.data || []).map(normalizeNcm), total: res.count || 0 };
+  }
+
+  async function ensureNcmsForItems(items) {
+    var codes = [];
+    (items || []).forEach(function (it) {
+      var c = it.ncm == null ? '' : String(it.ncm);
+      if (c && codes.indexOf(c) < 0) codes.push(c);
+    });
+    if (!CLOUD) {
+      var local = localNcms().map(normalizeNcm);
+      if (!local.length) {
+        local = DEFAULT_NCMS.map(normalizeNcm);
+        localWriteNcms(local);
+      }
+      state.ncms = sortNcms(local);
+      return state.ncms;
+    }
+    if (!codes.length) return state.ncms;
+    var rows = await getNcmsByCodes(codes);
+    var byCode = {};
+    state.ncms.forEach(function (n) { byCode[n.codigo] = n; });
+    rows.forEach(function (n) { byCode[n.codigo] = n; });
+    state.ncms = sortNcms(Object.keys(byCode).map(function (k) { return byCode[k]; }));
+    return state.ncms;
+  }
+
   async function seedNcmsCloud() {
     var rows = DEFAULT_NCMS.map(function (n) {
       return {
@@ -433,31 +512,16 @@
 
   var ncmsPromise = null;
   async function ensureNcms(force) {
-    if (!force && state.ncms.length) return state.ncms;
-    if (ncmsPromise) return ncmsPromise;
-    ncmsPromise = (async function () {
-      var list;
-      if (CLOUD) {
-        list = await listNcmsCloud();
-        if (!list.length) {
-          await seedNcmsCloud();
-          list = await listNcmsCloud();
-        }
-      } else {
-        list = localNcms().map(normalizeNcm);
-        if (!list.length) {
-          list = DEFAULT_NCMS.map(normalizeNcm);
-          localWriteNcms(list);
-        }
+    if (!CLOUD) {
+      if (!force && state.ncms.length) return state.ncms;
+      var local = localNcms().map(normalizeNcm);
+      if (!local.length) {
+        local = DEFAULT_NCMS.map(normalizeNcm);
+        localWriteNcms(local);
       }
-      state.ncms = sortNcms(list.map(normalizeNcm));
-      return state.ncms;
-    })();
-    try {
-      return await ncmsPromise;
-    } finally {
-      ncmsPromise = null;
+      state.ncms = sortNcms(local);
     }
+    return state.ncms;
   }
 
   async function saveNcmRecord(input) {
@@ -468,9 +532,9 @@
         descricao: String(input.descricao || '').trim(),
         ii: Calc.num(input.ii),
         ipi: Calc.num(input.ipi),
-        pis: Calc.num(input.pis),
-        cofins: Calc.num(input.cofins),
-        icms: Calc.num(input.icms)
+        pis: numOrNull(input.pis),
+        cofins: numOrNull(input.cofins),
+        icms: numOrNull(input.icms)
       };
       var res;
       if (input.id) {
@@ -1110,8 +1174,16 @@
 
   function ncmFilterOptions() {
     var opts = '<option value="">Todos os NCMs</option>';
-    state.ncms.forEach(function (n) {
-      opts += '<option value="' + esc(n.codigo) + '"' + (state.filters.ncm === n.codigo ? ' selected' : '') + '>' + esc(n.codigo) + ' — ' + esc(n.descricao) + '</option>';
+    var seen = {};
+    var codes = [];
+    (state.list || []).forEach(function (n) {
+      ncmCodesOf(n).forEach(function (c) {
+        if (c && !seen[c]) { seen[c] = true; codes.push(c); }
+      });
+    });
+    codes.sort();
+    codes.forEach(function (code) {
+      opts += '<option value="' + esc(code) + '"' + (state.filters.ncm === code ? ' selected' : '') + '>' + esc(code) + '</option>';
     });
     return opts;
   }
@@ -1218,7 +1290,7 @@
     var tk = ++token;
     appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando negociações…</div></main>';
     try {
-      await Promise.allSettled([ensureClients(), ensureNcms()]);
+      await Promise.allSettled([ensureClients()]);
       var list = await listNegs();
 
       if (!CLOUD && list.length === 0 && !safeGet(SEED_KEY)) {
@@ -1256,26 +1328,29 @@
     state.dirty = false;
     document.title = 'DM Comex · Cadastro de NCM';
     paintHeaderUser();
-    paintShell('ncm', 'NCM e tributos');
+    paintShell('ncm', 'Catálogo de NCMs');
     appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Carregando NCMs…</div></main>';
 
     var loadError = null;
+    state.ncmRows = [];
+    state.ncmTotal = 0;
+    state.ncmPage = 1;
     try {
-      await ensureNcms(true);
+      await loadNcmPage(1);
     } catch (e) {
       loadError = msg(e);
     }
     if (tk !== token) return;
 
     var back = state.ncmReturnHash || '#/';
-    var total = state.ncms.length;
+    var total = state.ncmTotal;
     appEl.innerHTML =
       '<div class="wrap ncm-back"><a class="back-link" href="' + esc(back) + '">' + ICON.back + ' Voltar</a></div>' +
       '<section class="hero no-print ncm-hero">' +
         '<div class="wrap hero-inner">' +
           '<div>' +
-            '<h1>NCM e tributos</h1>' +
-            '<p class="lede">As alíquotas de II, IPI, PIS, COFINS e ICMS ficam aqui, separadas da proposta. Cada produto escolhe um NCM e herda esses tributos.</p>' +
+            '<h1>Catálogo de NCMs</h1>' +
+            '<p class="lede">O catálogo traz II e IPI de cada NCM. PIS, COFINS e ICMS seguem o padrão da negociação; o NCM ou o item podem sobrescrever.</p>' +
           '</div>' +
           '<div class="hero-actions">' +
             '<button type="button" class="btn-primary" data-act="new-ncm">' + ICON.plus + ' Novo NCM</button>' +
@@ -1292,46 +1367,93 @@
             total + (total === 1 ? ' NCM' : ' NCMs') + '</span></div>' +
           '<input class="ncm-search" id="ncm-query" type="search" placeholder="Buscar NCM ou descrição" value="' + esc(state.ncmQuery || '') + '">' +
         '</div>' +
-        '<p class="ncm-intro">Estas alíquotas não ficam mais na proposta. Elas são aplicadas automaticamente aos produtos que selecionarem cada NCM.</p>' +
+        '<p class="ncm-intro">Busque por código ou descrição. “Padrão” significa que o tributo vem dos parâmetros da negociação. O catálogo tem os 10.515 NCMs de 8 dígitos.</p>' +
         '<div class="card ncm-registry-card">' +
           '<div class="table-wrap"><table class="ncm-registry">' +
             '<thead><tr><th>NCM</th><th>Descrição</th><th>II</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>ICMS</th><th></th></tr></thead>' +
             '<tbody id="ncm-rows"></tbody>' +
           '</table></div>' +
         '</div>' +
+        '<div class="ncm-pagination" id="ncm-pagination"></div>' +
         '<p class="note">Créditos tributários continuam apenas informativos na proposta. Alterar um NCM recalcula os produtos que o utilizam ao abrir a negociação.</p>' +
       '</main>';
 
     paintNcmTable();
   }
 
+  async function loadNcmPage(page) {
+    state.ncmPage = Math.max(1, page || 1);
+    var q = String(state.ncmQuery || '').trim();
+    if (CLOUD) {
+      var res = await listNcmsPage(q, state.ncmPage, state.ncmPageSize);
+      var lastPage = Math.max(1, Math.ceil(res.total / state.ncmPageSize));
+      if (state.ncmPage > lastPage) {
+        state.ncmPage = lastPage;
+        res = await listNcmsPage(q, state.ncmPage, state.ncmPageSize);
+      }
+      state.ncmRows = res.rows;
+      state.ncmTotal = res.total;
+    } else {
+      var list = localNcms().map(normalizeNcm);
+      if (!list.length) list = DEFAULT_NCMS.map(normalizeNcm);
+      if (q) {
+        var needle = q.toLowerCase();
+        list = list.filter(function (n) {
+          return n.codigo.toLowerCase().indexOf(needle) >= 0 ||
+            (n.descricao || '').toLowerCase().indexOf(needle) >= 0 ||
+            (n.descricao_completa || '').toLowerCase().indexOf(needle) >= 0;
+        });
+      }
+      state.ncmTotal = list.length;
+      var from = (state.ncmPage - 1) * state.ncmPageSize;
+      state.ncmRows = list.slice(from, from + state.ncmPageSize);
+    }
+    paintNcmTable();
+  }
+
+  function paintNcmPagination() {
+    var box = byId('ncm-pagination');
+    if (!box) return;
+    var pages = Math.max(1, Math.ceil(state.ncmTotal / state.ncmPageSize));
+    if (pages <= 1) { box.innerHTML = ''; return; }
+    box.innerHTML =
+      '<button type="button" class="btn-ghost btn-sm" data-ncm-page="' + (state.ncmPage - 1) + '"' + (state.ncmPage <= 1 ? ' disabled' : '') + '>Anterior</button>' +
+      '<span>Página ' + state.ncmPage + ' de ' + pages + '</span>' +
+      '<button type="button" class="btn-ghost btn-sm" data-ncm-page="' + (state.ncmPage + 1) + '"' + (state.ncmPage >= pages ? ' disabled' : '') + '>Próxima</button>';
+  }
+
   function paintNcmTable() {
     var body = byId('ncm-rows');
     if (!body) return;
-    var q = String(state.ncmQuery || '').trim().toLowerCase();
-    var list = state.ncms.filter(function (n) {
-      return !q || n.codigo.toLowerCase().indexOf(q) >= 0 || n.descricao.toLowerCase().indexOf(q) >= 0;
-    });
-    if (!state.ncms.length) {
-      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">Nenhum NCM cadastrado. Comece criando o primeiro.</div></td></tr>';
+    var list = state.ncmRows || [];
+    if (!state.ncmTotal) {
+      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">' +
+        (state.ncmQuery ? 'Nenhum NCM encontrado para a busca.' : 'Nenhum NCM cadastrado. Comece importando o catálogo.') +
+        '</div></td></tr>';
     } else if (!list.length) {
-      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">Nenhum NCM encontrado para a busca.</div></td></tr>';
+      body.innerHTML = '<tr><td colspan="8"><div class="ncm-empty">Nenhum NCM nesta página.</div></td></tr>';
     } else {
       body.innerHTML = list.map(ncmRow).join('');
     }
     var count = byId('ncm-count');
-    if (count) count.textContent = state.ncms.length + (state.ncms.length === 1 ? ' NCM' : ' NCMs');
+    if (count) count.textContent = state.ncmTotal + (state.ncmTotal === 1 ? ' NCM' : ' NCMs');
+    paintNcmPagination();
+  }
+
+  function ncmRateCell(v) {
+    if (v == null) return '<span class="ncm-default" title="Usa o padrão da negociação">padrão</span>';
+    return Calc.dec(v, 2) + '%';
   }
 
   function ncmRow(n) {
     return '<tr>' +
       '<td><strong>' + esc(n.codigo) + '</strong></td>' +
-      '<td>' + esc(n.descricao || '—') + '</td>' +
+      '<td title="' + esc(n.descricao_completa || n.descricao || '') + '">' + esc(n.descricao || '—') + '</td>' +
       '<td>' + Calc.dec(n.ii, 2) + '%</td>' +
       '<td>' + Calc.dec(n.ipi, 2) + '%</td>' +
-      '<td>' + Calc.dec(n.pis, 2) + '%</td>' +
-      '<td>' + Calc.dec(n.cofins, 2) + '%</td>' +
-      '<td>' + Calc.dec(n.icms, 2) + '%</td>' +
+      '<td>' + ncmRateCell(n.pis) + '</td>' +
+      '<td>' + ncmRateCell(n.cofins) + '</td>' +
+      '<td>' + ncmRateCell(n.icms) + '</td>' +
       '<td class="actions-col">' +
         '<button type="button" class="row-del row-edit" data-act="edit-ncm" data-id="' + esc(n.id) + '" title="Editar NCM" aria-label="Editar NCM">' + ICON.edit + '</button>' +
         '<button type="button" class="row-del" data-act="delete-ncm" data-id="' + esc(n.id) + '" title="Remover NCM" aria-label="Remover NCM">' + ICON.trash + '</button>' +
@@ -1351,11 +1473,11 @@
             '<label class="span-2">Descrição<input name="descricao" required autocomplete="off" placeholder="Ex.: Vasos sanitários de porcelana" value="' + esc(ncm ? ncm.descricao : '') + '"></label>' +
             '<label>II (%)<input name="ii" type="number" min="0" step="0.01" value="' + (ncm ? ncm.ii : 0) + '"></label>' +
             '<label>IPI (%)<input name="ipi" type="number" min="0" step="0.01" value="' + (ncm ? ncm.ipi : 0) + '"></label>' +
-            '<label>PIS (%)<input name="pis" type="number" min="0" step="0.01" value="' + (ncm ? ncm.pis : 0) + '"></label>' +
-            '<label>COFINS (%)<input name="cofins" type="number" min="0" step="0.01" value="' + (ncm ? ncm.cofins : 0) + '"></label>' +
-            '<label>ICMS (%)<input name="icms" type="number" min="0" step="0.01" value="' + (ncm ? ncm.icms : 0) + '"></label>' +
+            '<label>PIS (%)<input name="pis" type="number" min="0" step="0.01" placeholder="padrão" value="' + (ncm && ncm.pis != null ? ncm.pis : '') + '"></label>' +
+            '<label>COFINS (%)<input name="cofins" type="number" min="0" step="0.01" placeholder="padrão" value="' + (ncm && ncm.cofins != null ? ncm.cofins : '') + '"></label>' +
+            '<label>ICMS (%)<input name="icms" type="number" min="0" step="0.01" placeholder="padrão" value="' + (ncm && ncm.icms != null ? ncm.icms : '') + '"></label>' +
           '</div>' +
-          '<p class="dialog-note">O ICMS é calculado por dentro e incluído no custo. Os créditos tributários continuam informativos.</p>' +
+          '<p class="dialog-note">Deixe PIS, COFINS ou ICMS em branco para usar o padrão dos parâmetros da negociação. O ICMS é calculado por dentro e incluído no custo.</p>' +
           '<div class="dialog-actions">' +
             '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
             '<button type="submit" class="btn-primary">' + (editing ? 'Salvar NCM' : 'Criar NCM') + '</button>' +
@@ -1376,13 +1498,6 @@
         toast('Informe o código e a descrição do NCM.', true);
         return;
       }
-      var dup = state.ncms.some(function (n) {
-        return n.codigo.toLowerCase() === codigo.toLowerCase() && (!ncm || n.id !== ncm.id);
-      });
-      if (dup) {
-        toast('Já existe um NCM com este código.', true);
-        return;
-      }
 
       var btn = form.querySelector('button[type="submit"]');
       btn.disabled = true;
@@ -1400,11 +1515,26 @@
         });
         d.close();
         toast(editing ? 'NCM atualizado.' : 'NCM criado.');
-        paintNcmTable();
+        try {
+          if (editing) {
+            await loadNcmPage(state.ncmPage);
+          } else {
+            state.ncmQuery = codigo;
+            var qi = byId('ncm-query');
+            if (qi) qi.value = codigo;
+            await loadNcmPage(1);
+          }
+        } catch (e2) {
+          toast('NCM salvo, mas a lista não atualizou: ' + msg(e2), true);
+        }
       } catch (e) {
         btn.disabled = false;
         btn.textContent = editing ? 'Salvar NCM' : 'Criar NCM';
-        toast('Erro ao salvar NCM: ' + msg(e), true);
+        if (/duplicate|23505|unique/i.test(msg(e))) {
+          toast('Já existe um NCM com este código.', true);
+        } else {
+          toast('Erro ao salvar NCM: ' + msg(e), true);
+        }
       }
     });
     d.showModal();
@@ -1413,11 +1543,12 @@
   }
 
   async function deleteNcmFlow(id) {
-    var n = state.ncms.filter(function (x) { return x.id === id; })[0];
+    var n = state.ncmRows.filter(function (x) { return x.id === id; })[0] ||
+      state.ncms.filter(function (x) { return x.id === id; })[0];
     if (!n) return;
     var ok = await confirmDialog({
       title: 'Remover NCM',
-      message: 'Remover o NCM ' + n.codigo + '? Produtos que usam este NCM voltarão às alíquotas antigas até receberem outro.',
+      message: 'Remover o NCM ' + n.codigo + '? Produtos que usam este NCM voltarão ao padrão de tributos da negociação até receberem outro.',
       okLabel: 'Remover',
       danger: true
     });
@@ -1425,7 +1556,7 @@
     try {
       await deleteNcmRecord(id);
       toast('NCM removido.');
-      paintNcmTable();
+      await loadNcmPage(state.ncmPage);
     } catch (e) {
       toast('Erro ao remover NCM: ' + msg(e), true);
     }
@@ -1555,11 +1686,13 @@
   }
 
   function ncmRateChips(ncm) {
-    return '<span class="ncm-rate">II ' + Calc.dec(ncm.ii, 2) + '%</span>' +
-      '<span class="ncm-rate">IPI ' + Calc.dec(ncm.ipi, 2) + '%</span>' +
-      '<span class="ncm-rate">PIS ' + Calc.dec(ncm.pis, 2) + '%</span>' +
-      '<span class="ncm-rate">COFINS ' + Calc.dec(ncm.cofins, 2) + '%</span>' +
-      '<span class="ncm-rate">ICMS ' + Calc.dec(ncm.icms, 2) + '%</span>';
+    var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
+    var r = Calc.ratesFor(ncm, p, null);
+    return '<span class="ncm-rate">II ' + Calc.dec(r.ii, 2) + '%</span>' +
+      '<span class="ncm-rate">IPI ' + Calc.dec(r.ipi, 2) + '%</span>' +
+      '<span class="ncm-rate">PIS ' + Calc.dec(r.pis, 2) + '%</span>' +
+      '<span class="ncm-rate">COFINS ' + Calc.dec(r.cofins, 2) + '%</span>' +
+      '<span class="ncm-rate">ICMS ' + Calc.dec(r.icms, 2) + '%</span>';
   }
 
   async function openProductDialog(product) {
@@ -2058,7 +2191,18 @@
         '<div class="params-grid">' +
           paramField('icmsInter', 'ICMS interestadual', '%', p.icmsInter) +
         '</div>' +
-        '<p class="note">É o ICMS da venda interestadual, não o ICMS de importação. O ICMS de importação continua vindo do NCM de cada produto.</p>' +
+        '<p class="note">É o ICMS da venda interestadual, não o ICMS de importação. O ICMS de importação vem do NCM ou do padrão abaixo.</p>' +
+      '</div>' +
+
+      '<div class="param-group">' +
+        '<h3 class="param-group-title">Tributos padrão</h3>' +
+        '<p class="param-group-sub">Usados quando o NCM não define PIS, COFINS ou ICMS. O item pode personalizar.</p>' +
+        '<div class="params-grid">' +
+          paramField('pis', 'PIS-Importação', '%', p.pis) +
+          paramField('cofins', 'COFINS-Importação', '%', p.cofins) +
+          paramField('icms', 'ICMS de importação', '%', p.icms) +
+        '</div>' +
+        '<p class="note">Precedência: item personalizado → NCM → padrão da negociação. O ICMS é calculado por dentro.</p>' +
       '</div>' +
     '</section>';
   }
@@ -2077,21 +2221,30 @@
     return '<select data-meta="cliente" aria-label="Cliente">' + opts + '</select>';
   }
 
+  function itemHasTaxOverride(it) {
+    return !!(it.tributos && Object.keys(it.tributos).length);
+  }
+
   function ncmSelectHtml(it, i) {
     var selected = it.ncm || '';
     var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
-    var rateLine = current
-      ? 'II ' + Calc.dec(current.ii, 2) + '% · IPI ' + Calc.dec(current.ipi, 2) + '% · PIS ' + Calc.dec(current.pis, 2) +
-        '% · COFINS ' + Calc.dec(current.cofins, 2) + '% · ICMS ' + Calc.dec(current.icms, 2) + '%'
-      : (selected ? 'NCM não cadastrado' : 'Sem NCM');
+    var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
+    var r = Calc.ratesFor(current, p, it);
+    var rateLine = 'II ' + Calc.dec(r.ii, 2) + '% · IPI ' + Calc.dec(r.ipi, 2) + '% · PIS ' + Calc.dec(r.pis, 2) +
+      '% · COFINS ' + Calc.dec(r.cofins, 2) + '% · ICMS ' + Calc.dec(r.icms, 2) + '%';
+    if (!current) rateLine = 'Sem NCM · padrão: ' + rateLine;
+    var custom = itemHasTaxOverride(it);
     var title = current
-      ? 'NCM ' + current.codigo + ' — ' + current.descricao + ' · ' + rateLine
+      ? 'NCM ' + current.codigo + ' - ' + current.descricao + ' · ' + rateLine
       : 'Selecionar NCM';
     return '<div class="item-ncm-inline">' +
       '<button type="button" class="ncm-cell-trigger' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(title) + '">' +
         esc(selected || 'Selecionar NCM') +
       '</button>' +
-      '<span class="item-ncm-rates">' + esc(rateLine) + '</span>' +
+      '<span class="item-ncm-rates' + (custom ? ' is-custom' : '') + '">' + esc(rateLine) + '</span>' +
+      '<button type="button" class="item-tax-btn' + (custom ? ' is-custom' : '') + '" data-act="item-taxes" data-i="' + i + '" title="Personalizar tributos deste item">' +
+        (custom ? 'personalizado' : 'personalizar') +
+      '</button>' +
     '</div>';
   }
 
@@ -2126,7 +2279,7 @@
       '<dialog class="dialog-wide">' +
         '<div class="dialog-body">' +
           '<h2>NCM do item</h2>' +
-          '<p class="dialog-sub">Busque por código ou descrição. Se o item estiver sem descrição, a descrição do NCM preenche o campo.</p>' +
+          '<p class="dialog-sub">Busque por código ou descrição no catálogo. Se o item estiver sem descrição, a descrição do NCM preenche o campo.</p>' +
           '<input class="ncm-search item-ncm-search" id="item-ncm-search" type="search" placeholder="Buscar por código ou descrição">' +
           '<div class="ncm-options" id="item-ncm-options"></div>' +
           '<div class="dialog-actions">' +
@@ -2138,12 +2291,10 @@
     var d = dialogEl.querySelector('dialog');
     var input = d.querySelector('#item-ncm-search');
     var box = d.querySelector('#item-ncm-options');
+    var seq = 0;
+    var lastResults = [];
 
-    function paint(q) {
-      var needle = String(q || '').trim().toLowerCase();
-      var list = state.ncms.filter(function (n) {
-        return !needle || n.codigo.toLowerCase().indexOf(needle) >= 0 || n.descricao.toLowerCase().indexOf(needle) >= 0;
-      });
+    function renderList(list, needle) {
       var html = '<button type="button" class="ncm-option ncm-option--none' + (!item.ncm ? ' is-current' : '') + '" data-code="">' +
         '<span class="ncm-option-code">Sem NCM</span>' +
         '<span class="ncm-option-desc">Item sem vínculo tributário</span>' +
@@ -2155,15 +2306,39 @@
           '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
         '</button>';
       }).join('');
-      if (!state.ncms.length) {
-        html += '<div class="ncm-empty">Nenhum NCM cadastrado. Cadastre no menu NCMs.</div>';
-      } else if (!list.length && needle) {
-        html = '<div class="ncm-empty">Nenhum NCM encontrado.</div>';
+      if (!list.length) {
+        html += '<div class="ncm-empty">' + (needle ? 'Nenhum NCM encontrado.' : 'Digite para buscar no catálogo.') + '</div>';
       }
       box.innerHTML = html;
     }
 
-    box.addEventListener('click', function (ev) {
+    async function paint(q) {
+      var my = ++seq;
+      var needle = String(q || '').trim();
+      var list;
+      if (CLOUD && needle) {
+        box.innerHTML = '<div class="ncm-empty">Buscando…</div>';
+        try {
+          list = await searchNcmsCloud(needle, 30);
+        } catch (e) {
+          if (my !== seq) return;
+          box.innerHTML = '<div class="ncm-empty">Erro ao buscar NCMs: ' + esc(msg(e)) + '</div>';
+          return;
+        }
+        if (my !== seq) return;
+      } else {
+        var nq = needle.toLowerCase();
+        list = state.ncms.filter(function (n) {
+          return !nq || n.codigo.toLowerCase().indexOf(nq) >= 0 ||
+            (n.descricao || '').toLowerCase().indexOf(nq) >= 0 ||
+            (n.descricao_completa || '').toLowerCase().indexOf(nq) >= 0;
+        });
+      }
+      lastResults = list;
+      renderList(list, needle);
+    }
+
+    box.addEventListener('click', async function (ev) {
       var opt = ev.target.closest('[data-code]');
       if (!opt) return;
       var code = opt.getAttribute('data-code');
@@ -2171,9 +2346,26 @@
         item.ncm = '';
         toast('NCM removido do item.');
       } else {
-        var n = state.ncms.filter(function (x) { return x.codigo === code; })[0];
+        var n = state.ncms.filter(function (x) { return x.codigo === code; })[0] ||
+          lastResults.filter(function (x) { return x.codigo === code; })[0];
+        if (!n && CLOUD) {
+          try {
+            var rows = await getNcmsByCodes([code]);
+            n = rows[0];
+          } catch (e) {
+            toast('Não foi possível carregar o NCM: ' + msg(e), true);
+            return;
+          }
+        }
+        if (!n) {
+          toast('NCM não encontrado no catálogo.', true);
+          return;
+        }
+        if (!state.ncms.some(function (x) { return x.codigo === n.codigo; })) {
+          state.ncms = sortNcms(state.ncms.concat([n]));
+        }
         item.ncm = code;
-        if (n && !String(item.nome || '').trim()) item.nome = n.descricao;
+        if (!String(item.nome || '').trim()) item.nome = n.descricao;
         toast('NCM ' + code + ' aplicado ao item.');
       }
       d.close();
@@ -2182,12 +2374,87 @@
       scheduleSave();
     });
 
-    input.addEventListener('input', function () { paint(input.value); });
+    var timer = null;
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { paint(input.value); }, 250);
+    });
     d.querySelector('[data-cancel]').onclick = function () { d.close(); };
     d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
     paint('');
     d.showModal();
     input.focus();
+  }
+
+  function openItemTaxDialog(index) {
+    var item = state.neg && state.neg.payload.itens[index];
+    if (!item) return;
+    var current = state.ncms.filter(function (n) { return n.codigo === item.ncm; })[0] || null;
+    var p = state.neg.payload.params;
+    var base = Calc.ratesFor(current, p, null);
+    var ov = item.tributos || {};
+    var keys = [
+      ['ii', 'II'],
+      ['ipi', 'IPI'],
+      ['pis', 'PIS'],
+      ['cofins', 'COFINS'],
+      ['icms', 'ICMS']
+    ];
+    var fields = keys.map(function (k) {
+      var has = ov[k[0]] != null;
+      var val = has ? ov[k[0]] : '';
+      var ph = Calc.dec(base[k[0]], 2) + '% (padrão)';
+      return '<label>' + k[1] + ' (%)<input name="' + k[0] + '" type="number" min="0" step="0.01" value="' + esc(val) + '" placeholder="' + esc(ph) + '"></label>';
+    }).join('');
+
+    dialogEl.innerHTML =
+      '<dialog>' +
+        '<form class="dialog-body" id="item-tax-form" novalidate>' +
+          '<h2>Tributos do item</h2>' +
+          '<p class="dialog-sub">Preencha só o que quiser personalizar. Em branco, o item usa o NCM e, depois, o padrão da negociação.</p>' +
+          '<div class="dialog-fields ncm-fields">' + fields + '</div>' +
+          '<p class="dialog-note">Precedência: item personalizado → NCM → padrão da negociação. O ICMS é calculado por dentro.</p>' +
+          '<div class="dialog-actions">' +
+            '<button type="button" class="btn-ghost" data-reset>Restaurar padrão</button>' +
+            '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
+            '<button type="submit" class="btn-primary">Salvar</button>' +
+          '</div>' +
+        '</form>' +
+      '</dialog>';
+
+    var d = dialogEl.querySelector('dialog');
+    var form = d.querySelector('form');
+    function closeAndPaint() {
+      d.close();
+      rerenderItems();
+      calcAndPaint();
+      scheduleSave();
+    }
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    d.querySelector('[data-reset]').onclick = function () {
+      delete item.tributos;
+      toast('Tributos do item voltaram ao padrão.');
+      closeAndPaint();
+    };
+    d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var f = form.elements;
+      var out = {};
+      keys.forEach(function (k) {
+        var raw = String(f[k[0]].value || '').trim();
+        if (raw === '') return;
+        var v = Calc.num(raw);
+        if (Math.abs(v - base[k[0]]) > 1e-9) out[k[0]] = v;
+      });
+      if (Object.keys(out).length) item.tributos = out;
+      else delete item.tributos;
+      toast(Object.keys(out).length ? 'Tributos personalizados.' : 'Tributos do item voltaram ao padrão.');
+      closeAndPaint();
+    });
+    d.showModal();
+    var first = d.querySelector('input[name="ii"]');
+    if (first) first.focus();
   }
 
   function openItemPhotoDialog(index) {
@@ -2302,18 +2569,16 @@
   function itemsSection(n) {
     var missing = n.payload.itens.filter(function (it) { return !it.ncm; }).length;
     var warning = '';
-    if (!state.ncms.length) {
-      warning = '<p class="note note-warn">Nenhum NCM cadastrado. <button type="button" class="link-btn" data-act="open-ncms">Cadastre o primeiro NCM</button> para que cada produto tenha os seus tributos.</p>';
-    } else if (missing) {
+    if (missing) {
       warning = '<p class="note note-warn">' + missing + (missing === 1 ? ' produto está' : ' produtos estão') +
-        ' sem NCM e usa' + (missing === 1 ? '' : 'm') + ' as alíquotas antigas da negociação. Selecione um NCM na tabela ou <button type="button" class="link-btn" data-act="open-ncms">cadastre um NCM</button>.</p>';
+        ' sem NCM e usa' + (missing === 1 ? '' : 'm') + ' o padrão de tributos da negociação. Selecione um NCM na tabela.</p>';
     }
 
     return '<section class="card section">' +
       '<div class="section-head">' +
         '<div>' +
           '<div class="section-title-row"><h2>Produtos da proforma</h2><span class="count-badge" id="items-count">' + n.payload.itens.length + '</span></div>' +
-          '<p>O NCM de cada item define II, IPI, PIS, COFINS e ICMS. O cadastro de NCM fica em uma tela separada.</p>' +
+          '<p>O NCM define II e IPI. PIS, COFINS e ICMS vêm do padrão da negociação ou da personalização do item.</p>' +
         '</div>' +
       '</div>' +
       warning +
@@ -2333,7 +2598,7 @@
         '<div class="volume-track"><span id="volume-fill"></span></div>' +
         '<p class="volume-note" id="volume-note"></p>' +
       '</div>' +
-      '<p class="note">FOB em dólar por unidade. <strong>FOB total</strong> = quantidade × FOB unitário. CBM e peso bruto também são por unidade — o cálculo multiplica pela quantidade e rateia as despesas. <strong>O NCM selecionado define os tributos de importação do produto</strong>; clique no NCM para buscar por código ou descrição. A foto do item é usada na proposta e na impressão.</p>' +
+      '<p class="note">FOB em dólar por unidade. <strong>FOB total</strong> = quantidade × FOB unitário. CBM e peso bruto também são por unidade - o cálculo multiplica pela quantidade e rateia as despesas. <strong>O NCM define II e IPI</strong>; PIS, COFINS e ICMS seguem o padrão da negociação ou a personalização do item. Clique no NCM para buscar por código ou descrição. A foto do item é usada na proposta comercial (Síntese).</p>' +
     '</section>';
   }
 
@@ -2522,7 +2787,7 @@
     var tk = ++token;
     appEl.innerHTML = '<main class="wrap" style="padding-top:28px"><div class="card loading-card">Abrindo negociação…</div></main>';
     try {
-      var loads = await Promise.allSettled([ensureNcms(true), ensureClients(true)]);
+      var loads = await Promise.allSettled([ensureClients(true)]);
       if (tk !== token) return;
       var failed = loads.filter(function (x) { return x.status === 'rejected'; });
       if (failed.length) toast('Alguns cadastros não carregaram: ' + msg(failed[0].reason), true);
@@ -2532,6 +2797,13 @@
         renderNotFound();
         return;
       }
+      state.ncms = [];
+      try {
+        await ensureNcmsForItems(neg.payload.itens);
+      } catch (e) {
+        toast('Os NCMs usados não carregaram: ' + msg(e), true);
+      }
+      if (tk !== token) return;
       state.neg = neg;
       state.dirty = false;
       state.rev = 0;
@@ -2821,7 +3093,7 @@
     return '<div class="print-meta">' +
       '<span><strong>Câmbio</strong> ' + Calc.dec(p.cambio, 2) + '</span>' +
       '<span><strong>Contêineres</strong> ' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</span>' +
-      '<span><strong>Tributos</strong> por NCM de cada produto</span>' +
+      '<span><strong>Tributos</strong> II/IPI por NCM; PIS/COFINS/ICMS por parâmetro/item</span>' +
       '<span><strong>Comissão</strong> ' + Calc.dec(p.dmpct, 2) + '% (mín. ' + Calc.brl(p.dmmin) + ')</span>' +
       (Calc.num(p.margem) > 0 ? '<span><strong>Margem de repasse</strong> ' + Calc.dec(p.margem, 2) + '%</span>' : '') +
       (Calc.num(p.freteCompart) === 1 ? '<span><strong>Frete</strong> proporcional à cubagem</span>' : '') +
@@ -3731,7 +4003,10 @@
     var t = ev.target;
     if (t && t.id === 'ncm-query') {
       state.ncmQuery = t.value;
-      paintNcmTable();
+      clearTimeout(state.ncmSearchTimer);
+      state.ncmSearchTimer = setTimeout(function () {
+        loadNcmPage(1).catch(function (e) { toast('Erro ao buscar NCMs: ' + msg(e), true); });
+      }, 250);
       return;
     }
     if (t && t.id === 'product-query') {
@@ -3793,6 +4068,14 @@
   });
 
   document.addEventListener('click', function (ev) {
+    var pageBtn = ev.target.closest ? ev.target.closest('[data-ncm-page]') : null;
+    if (pageBtn) {
+      ev.preventDefault();
+      loadNcmPage(Number(pageBtn.getAttribute('data-ncm-page'))).catch(function (e) {
+        toast('Erro ao carregar NCMs: ' + msg(e), true);
+      });
+      return;
+    }
     var tabBtn = ev.target.closest ? ev.target.closest('[data-editor-tab]') : null;
     if (tabBtn) {
       ev.preventDefault();
@@ -3819,7 +4102,8 @@
     else if (act === 'new-ncm') { ev.preventDefault(); openNcmDialog(null); }
     else if (act === 'edit-ncm') {
       ev.preventDefault();
-      var ncmEdit = state.ncms.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0];
+      var ncmEdit = state.ncmRows.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0] ||
+        state.ncms.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0];
       if (ncmEdit) openNcmDialog(ncmEdit);
     }
     else if (act === 'delete-ncm') { ev.preventDefault(); deleteNcmFlow(el.getAttribute('data-id')); }
@@ -3844,6 +4128,7 @@
       renderList();
     }
     else if (act === 'pick-item-ncm') { ev.preventDefault(); openItemNcmPicker(Number(el.getAttribute('data-i'))); }
+    else if (act === 'item-taxes') { ev.preventDefault(); openItemTaxDialog(Number(el.getAttribute('data-i'))); }
     else if (act === 'item-photo') { ev.preventDefault(); openItemPhotoDialog(Number(el.getAttribute('data-i'))); }
     else if (act === 'add-item') { ev.preventDefault(); addItem(); }
     else if (act === 'add-exp') { ev.preventDefault(); addExpense(); }

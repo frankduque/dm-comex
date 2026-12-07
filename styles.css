@@ -372,6 +372,9 @@ table.ncm-registry{width:100%;min-width:760px;border-collapse:collapse;font-size
 .ncm-registry .row-del{width:29px;height:29px}
 .ncm-registry .row-edit:hover{background:var(--soft);color:var(--blue)}
 .ncm-empty{padding:34px 16px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}
+.ncm-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;font-size:11px;font-weight:700;color:var(--muted)}
+.ncm-pagination .btn-ghost{min-height:32px}
+.ncm-default{display:inline-block;padding:2px 6px;border-radius:999px;background:#f1f6fd;color:var(--muted);font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
 .ncm-error{margin-top:16px}
 .note-warn{
   margin:0 0 14px;padding:10px 12px;border:1px solid rgba(239,171,63,.45);
@@ -770,6 +773,13 @@ table.min-items thead th:nth-child(2){text-align:left}
   white-space:normal;
 }
 .item-ncm-inline .item-ncm-rates{max-width:none;margin-top:0;flex:1 1 180px;padding-top:5px}
+.item-ncm-rates.is-custom{color:var(--amber-ink)}
+.item-tax-btn{
+  margin-left:auto;border:0;background:none;padding:2px 0;font:inherit;
+  font-size:8.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--blue);cursor:pointer;white-space:nowrap;
+}
+.item-tax-btn.is-custom{color:var(--amber-ink)}
 .items-total-inline{display:inline-block;margin-left:6px;font-size:10px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
 .items-total-inline b{color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums}
 .actions-col{white-space:nowrap}

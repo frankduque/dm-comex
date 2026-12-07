@@ -46,11 +46,14 @@ create table if not exists public.ncms (
   id uuid primary key default gen_random_uuid(),
   codigo text not null unique,
   descricao text not null default '',
+  descricao_completa text,
   ii numeric(7, 3) not null default 0,
   ipi numeric(7, 3) not null default 0,
-  pis numeric(7, 3) not null default 0,
-  cofins numeric(7, 3) not null default 0,
-  icms numeric(7, 3) not null default 0,
+  pis numeric(7, 3),
+  cofins numeric(7, 3),
+  icms numeric(7, 3),
+  fonte text,
+  busca text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -61,6 +64,51 @@ drop trigger if exists trg_ncms_touch on public.ncms;
 create trigger trg_ncms_touch
 before update on public.ncms
 for each row execute function public.touch_updated_at();
+
+-- migração para catálogo oficial + overrides de PIS/COFINS/ICMS ----------
+alter table public.ncms alter column pis drop not null;
+alter table public.ncms alter column cofins drop not null;
+alter table public.ncms alter column icms drop not null;
+alter table public.ncms add column if not exists descricao_completa text;
+alter table public.ncms add column if not exists fonte text;
+alter table public.ncms add column if not exists busca text;
+
+create extension if not exists pg_trgm;
+
+create or replace function public.ncms_set_busca()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.busca := lower(
+    coalesce(new.codigo, '') || ' ' ||
+    regexp_replace(coalesce(new.codigo, ''), '\D', '', 'g') || ' ' ||
+    coalesce(new.descricao, '') || ' ' ||
+    coalesce(new.descricao_completa, '')
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_ncms_busca on public.ncms;
+create trigger trg_ncms_busca
+before insert or update of codigo, descricao, descricao_completa on public.ncms
+for each row execute function public.ncms_set_busca();
+
+update public.ncms
+set busca = lower(
+  coalesce(codigo, '') || ' ' ||
+  regexp_replace(coalesce(codigo, ''), '\D', '', 'g') || ' ' ||
+  coalesce(descricao, '') || ' ' ||
+  coalesce(descricao_completa, '')
+)
+where busca is null;
+
+create index if not exists ncms_busca_trgm_idx on public.ncms using gin (busca gin_trgm_ops);
+
+-- Depois deste schema, importe o catálogo oficial:
+--   execute supabase/ncms-catalogo.sql
+--   ou, se o editor travar, as partes ncms-catalogo-parte1..4.sql em ordem.
 
 -- cadastro de clientes --------------------------------------------------
 create table if not exists public.clients (
