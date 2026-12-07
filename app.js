@@ -401,6 +401,7 @@
     var parts = full.split(' > ').map(function (x) { return x.trim(); }).filter(Boolean);
     var short = String((n && n.descricao) || '').trim().toLowerCase();
     if (parts.length && parts[parts.length - 1].toLowerCase() === short) parts.pop();
+    parts = parts.filter(function (p) { return !ncmIsGeneric(p); });
     if (!parts.length) return '';
     return parts.slice(-2).join(' > ');
   }
