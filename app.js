@@ -406,11 +406,18 @@
     return parts.slice(-2).join(' > ');
   }
 
-  function ncmDisplayDescription(n) {
+  function ncmDisplayParts(n) {
     var short = String((n && n.descricao) || '').trim();
     var ctx = ncmContext(n);
-    if (ncmIsGeneric(short) && ctx) return ctx + ' — ' + (short || 'Outros');
-    return short || ctx || '—';
+    if (ncmIsGeneric(short) && ctx) {
+      return { main: ctx, sub: short || 'Outros' };
+    }
+    return { main: short || ctx || '—', sub: ctx };
+  }
+
+  function ncmDisplayDescription(n) {
+    var p = ncmDisplayParts(n);
+    return p.sub ? p.main + ' — ' + p.sub : p.main;
   }
 
   function normalizeNcm(raw) {
@@ -1470,12 +1477,12 @@
   }
 
   function ncmRow(n) {
-    var ctx = ncmContext(n);
+    var p = ncmDisplayParts(n);
     return '<tr>' +
       '<td><strong>' + esc(n.codigo) + '</strong></td>' +
       '<td title="' + esc(n.descricao_completa || n.descricao || '') + '">' +
-        '<span class="ncm-desc-main">' + esc(n.descricao || '—') + '</span>' +
-        (ctx ? '<span class="ncm-desc-context">' + esc(ctx) + '</span>' : '') +
+        '<span class="ncm-desc-main">' + esc(p.main) + '</span>' +
+        (p.sub ? '<span class="ncm-desc-context">' + esc(p.sub) + '</span>' : '') +
       '</td>' +
       '<td>' + Calc.dec(n.ii, 2) + '%</td>' +
       '<td>' + Calc.dec(n.ipi, 2) + '%</td>' +
@@ -2328,11 +2335,11 @@
         '<span class="ncm-option-desc">Item sem vínculo tributário</span>' +
       '</button>';
       html += list.map(function (n) {
-        var ctx = ncmContext(n);
+        var p = ncmDisplayParts(n);
         return '<button type="button" class="ncm-option' + (n.codigo === item.ncm ? ' is-current' : '') + '" data-code="' + esc(n.codigo) + '">' +
           '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
-          '<span class="ncm-option-desc">' + esc(n.descricao) + '</span>' +
-          (ctx ? '<span class="ncm-option-context">' + esc(ctx) + '</span>' : '') +
+          '<span class="ncm-option-desc">' + esc(p.main) + '</span>' +
+          (p.sub ? '<span class="ncm-option-context">' + esc(p.sub) + '</span>' : '') +
           '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
         '</button>';
       }).join('');
