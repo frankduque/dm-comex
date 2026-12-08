@@ -77,6 +77,9 @@
     ncmPage: 1,
     ncmPageSize: 50,
     ncmSearchTimer: null,
+    itemEntryLayout: 'duas-linhas',
+    ncmStyle: 'pills',
+    taxPanelIndex: null,
     products: [],
     clients: [],
     ncmQuery: '',
@@ -102,6 +105,7 @@
     tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7" cy="7" r="1"/></svg>',
     image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
     dots: '<span class="dots logo-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></span>'
   };
 
@@ -420,6 +424,20 @@
   function ncmDisplayDescription(n) {
     var p = ncmDisplayParts(n);
     return p.sub ? p.main + ' — ' + p.sub : p.main;
+  }
+
+  function ncmRowDisplay(n) {
+    if (!n) return { title: 'Sem NCM', desc: 'Padrão da negociação' };
+    var parts = ncmDisplayParts(n);
+    var short = String(n.descricao || '').trim();
+    var title = parts.main || short || '—';
+    var desc = '';
+    if (short && !ncmIsGeneric(short) && short.toLowerCase() !== title.toLowerCase()) {
+      desc = short;
+    } else if (parts.sub) {
+      desc = parts.sub;
+    }
+    return { title: title, desc: desc };
   }
 
   function normalizeNcm(raw) {
@@ -1479,12 +1497,12 @@
   }
 
   function ncmRow(n) {
-    var p = ncmDisplayParts(n);
+    var d = ncmRowDisplay(n);
     return '<tr>' +
       '<td><strong>' + esc(n.codigo) + '</strong></td>' +
       '<td title="' + esc(n.descricao_completa || n.descricao || '') + '">' +
-        '<span class="ncm-desc-main">' + esc(p.main) + '</span>' +
-        (p.sub ? '<span class="ncm-desc-context">' + esc(p.sub) + '</span>' : '') +
+        '<span class="ncm-desc-main">' + esc(d.title) + '</span>' +
+        (d.desc ? '<span class="ncm-desc-context">' + esc(d.desc) + '</span>' : '') +
       '</td>' +
       '<td>' + Calc.dec(n.ii, 2) + '%</td>' +
       '<td>' + Calc.dec(n.ipi, 2) + '%</td>' +
@@ -2262,7 +2280,77 @@
     return !!(it.tributos && Object.keys(it.tributos).length);
   }
 
-  function ncmSelectHtml(it, i) {
+  function ncmRatePills(it, i, r) {
+    var keys = [['ii', 'II'], ['ipi', 'IPI'], ['pis', 'PIS'], ['cofins', 'COFINS'], ['icms', 'ICMS']];
+    return keys.map(function (k) {
+      var custom = !!(it.tributos && it.tributos[k[0]] != null);
+      return '<button type="button" class="tax-pill tax-pill--' + k[0] + (custom ? ' is-custom' : '') + '" data-act="item-tax-panel" data-i="' + i + '" data-tax="' + k[0] + '" title="Ajustar ' + k[1] + '">' +
+        '<i></i><span>' + k[1] + '</span><b>' + Calc.dec(r[k[0]], 2) + '%</b></button>';
+    }).join('');
+  }
+
+  function ncmRatePillsStatic(r) {
+    var keys = [['ii', 'II'], ['ipi', 'IPI'], ['pis', 'PIS'], ['cofins', 'COFINS'], ['icms', 'ICMS']];
+    return keys.map(function (k) {
+      return '<span class="tax-pill tax-pill--' + k[0] + '">' +
+        '<i></i><span>' + k[1] + '</span><b>' + Calc.dec(r[k[0]], 2) + '%</b></span>';
+    }).join('');
+  }
+
+  function ncmPillsHtml(it, i) {
+    var selected = it.ncm || '';
+    var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
+    var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
+    var r = Calc.ratesFor(current, p, it);
+    var custom = itemHasTaxOverride(it);
+    var d = ncmRowDisplay(current);
+    var fullTitle = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
+    return '<div class="item-ncm-inline item-ncm-inline--pills">' +
+      '<div class="ncm-main-line">' +
+        '<button type="button" class="ncm-chip' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(fullTitle) + '">' +
+          esc(selected || 'NCM') +
+        '</button>' +
+        '<span class="ncm-name"><strong>' + esc(d.title) + '</strong>' +
+          (d.desc ? '<small>' + esc(d.desc) + '</small>' : '') +
+        '</span>' +
+        '<button type="button" class="item-tax-btn' + (custom ? ' is-custom' : '') + '" data-act="item-tax-panel" data-i="' + i + '">' +
+          (custom ? 'personalizado' : 'ajustar') +
+        '</button>' +
+      '</div>' +
+      '<div class="ncm-tax-pills">' + ncmRatePills(it, i, r) + '</div>' +
+    '</div>';
+  }
+
+  function ncmFiscalCardHtml(it, i) {
+    var selected = it.ncm || '';
+    var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
+    var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
+    var r = Calc.ratesFor(current, p, it);
+    var custom = itemHasTaxOverride(it);
+    var d = ncmRowDisplay(current);
+    var fullTitle = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
+    var segments = [['ii', r.ii], ['ipi', r.ipi], ['pis', r.pis], ['cofins', r.cofins], ['icms', r.icms]].map(function (x) {
+      return '<span class="ncm-fiscal-seg seg-' + x[0] + '" style="flex:' + Math.max(x[1], 0.6) + '"></span>';
+    }).join('');
+    return '<div class="ncm-fiscal-card' + (custom ? ' is-custom' : '') + '">' +
+      '<div class="ncm-fiscal-head">' +
+        '<button type="button" class="ncm-chip' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(fullTitle) + '">' +
+          esc(selected || 'NCM') +
+        '</button>' +
+        '<span class="ncm-fiscal-name" title="' + esc(fullTitle) + '">' +
+          '<strong>' + esc(d.title) + '</strong>' +
+          (d.desc ? '<small>' + esc(d.desc) + '</small>' : '') +
+        '</span>' +
+        '<button type="button" class="item-tax-btn' + (custom ? ' is-custom' : '') + '" data-act="item-tax-panel" data-i="' + i + '">' +
+          (custom ? 'personalizado' : 'ajustar') +
+        '</button>' +
+      '</div>' +
+      '<div class="ncm-fiscal-bar">' + segments + '</div>' +
+      '<div class="ncm-tax-pills">' + ncmRatePills(it, i, r) + '</div>' +
+    '</div>';
+  }
+
+  function ncmMinimalHtml(it, i) {
     var selected = it.ncm || '';
     var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
     var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
@@ -2271,18 +2359,108 @@
       '% · COFINS ' + Calc.dec(r.cofins, 2) + '% · ICMS ' + Calc.dec(r.icms, 2) + '%';
     if (!current) rateLine = 'Sem NCM · padrão: ' + rateLine;
     var custom = itemHasTaxOverride(it);
-    var title = current
-      ? 'NCM ' + current.codigo + ' - ' + ncmDisplayDescription(current) + ' · ' + rateLine
-      : 'Selecionar NCM';
+    var d = ncmRowDisplay(current);
+    var fullTitle = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
     return '<div class="item-ncm-inline">' +
-      '<button type="button" class="ncm-cell-trigger' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(title) + '">' +
+      '<button type="button" class="ncm-cell-trigger' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(fullTitle) + '">' +
         esc(selected || 'Selecionar NCM') +
       '</button>' +
+      '<span class="ncm-name"><strong>' + esc(d.title) + '</strong>' +
+        (d.desc ? '<small>' + esc(d.desc) + '</small>' : '') +
+      '</span>' +
       '<span class="item-ncm-rates' + (custom ? ' is-custom' : '') + '">' + esc(rateLine) + '</span>' +
-      '<button type="button" class="item-tax-btn' + (custom ? ' is-custom' : '') + '" data-act="item-taxes" data-i="' + i + '" title="Personalizar tributos deste item">' +
+      '<button type="button" class="item-tax-btn' + (custom ? ' is-custom' : '') + '" data-act="item-tax-panel" data-i="' + i + '" title="Personalizar tributos deste item">' +
         (custom ? 'personalizado' : 'personalizar') +
       '</button>' +
     '</div>';
+  }
+
+  function ncmSelectHtml(it, i) {
+    var style = state.ncmStyle || 'pills';
+    if (style === 'card') return ncmFiscalCardHtml(it, i);
+    if (style === 'minimal') return ncmMinimalHtml(it, i);
+    return ncmPillsHtml(it, i);
+  }
+
+  function itemTaxSource(it, ncm, key) {
+    if (it.tributos && it.tributos[key] != null) return 'personalizado';
+    if (ncm && ncm[key] != null && ncm[key] !== '') return 'ncm';
+    return 'param';
+  }
+
+  function itemTaxPanel(it, i) {
+    var current = state.ncms.filter(function (n) { return n.codigo === it.ncm; })[0] || null;
+    var p = state.neg.payload.params;
+    var eff = Calc.ratesFor(current, p, it);
+    var keys = [['ii', 'II', 35], ['ipi', 'IPI', 100], ['pis', 'PIS', 35], ['cofins', 'COFINS', 35], ['icms', 'ICMS', 100]];
+    var total = eff.ii + eff.ipi + eff.pis + eff.cofins + eff.icms;
+    var rows = keys.map(function (k) {
+      var key = k[0];
+      var label = k[1];
+      var max = Math.max(k[2], Math.ceil(eff[key]));
+      var src = itemTaxSource(it, current, key);
+      var srcLabel = src === 'ncm' ? 'NCM' : (src === 'param' ? 'parâmetro' : 'personalizado');
+      return '<div class="tax-row tax-row--' + key + '" data-tax-row="' + key + '">' +
+        '<span class="tax-row-label"><i></i>' + label + '</span>' +
+        '<input type="range" min="0" max="' + max + '" step="0.01" data-tax-i="' + i + '" data-tax-key="' + key + '" value="' + eff[key] + '">' +
+        '<input type="number" min="0" step="0.01" data-tax-i="' + i + '" data-tax-key="' + key + '" value="' + eff[key] + '">' +
+        '<span class="tax-source' + (src === 'personalizado' ? ' is-custom' : '') + '" data-tax-source="' + key + '">' + srcLabel + '</span>' +
+        '<button type="button" class="tax-row-reset" data-act="reset-tax" data-i="' + i + '" data-tax="' + key + '" title="Usar NCM/parâmetro">↺</button>' +
+      '</div>';
+    }).join('');
+    var title = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
+    return '<div class="tax-panel" data-tax-panel="' + i + '">' +
+      '<div class="tax-panel-head">' +
+        '<div><span class="tax-panel-eyebrow">Tributos do item</span>' +
+          '<strong>' + (it.cod ? esc(it.cod) + ' · ' : '') + esc(title) + '</strong>' +
+          '<small class="tax-panel-load">Carga nominal: ' + Calc.dec(total, 2) + '%</small>' +
+        '</div>' +
+        '<button type="button" class="btn-ghost btn-sm" data-act="close-tax-panel">Fechar</button>' +
+      '</div>' +
+      '<div class="tax-panel-rows">' + rows + '</div>' +
+      '<div class="tax-panel-actions">' +
+        '<button type="button" class="btn-ghost btn-sm" data-act="reset-item-taxes" data-i="' + i + '">Restaurar padrão</button>' +
+        '<span class="tax-panel-hint">Arraste ou digite. O que não for personalizado herda do NCM/parâmetro.</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function openTaxPanel(i, key) {
+    state.taxPanelIndex = i;
+    rerenderItems();
+    calcAndPaint();
+    var panel = appEl.querySelector('[data-tax-panel="' + i + '"]');
+    if (panel && key) {
+      var input = panel.querySelector('input[type="number"][data-tax-key="' + key + '"]');
+      if (input) input.focus();
+    }
+  }
+
+  function closeTaxPanel() {
+    state.taxPanelIndex = null;
+    rerenderItems();
+    calcAndPaint();
+  }
+
+  function resetItemTax(i, key) {
+    var item = state.neg && state.neg.payload.itens[i];
+    if (!item) return;
+    if (item.tributos) {
+      delete item.tributos[key];
+      if (!Object.keys(item.tributos).length) delete item.tributos;
+    }
+    rerenderItems();
+    calcAndPaint();
+    scheduleSave();
+  }
+
+  function resetItemTaxes(i) {
+    var item = state.neg && state.neg.payload.itens[i];
+    if (!item) return;
+    delete item.tributos;
+    rerenderItems();
+    calcAndPaint();
+    scheduleSave();
   }
 
   function itemActions(it, i) {
@@ -2305,7 +2483,8 @@
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '"></td>' +
       '<td><input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '"></td>' +
       '<td class="actions-col">' + itemActions(it, i) + '</td>' +
-    '</tr>';
+    '</tr>' +
+    (state.taxPanelIndex === i ? '<tr class="item-tax-panel-row"><td colspan="7">' + itemTaxPanel(it, i) + '</td></tr>' : '');
   }
 
   function openItemNcmPicker(index) {
@@ -2316,9 +2495,14 @@
       '<dialog class="dialog-wide">' +
         '<div class="dialog-body">' +
           '<h2>NCM do item</h2>' +
-          '<p class="dialog-sub">Busque por código ou descrição no catálogo. Se o item estiver sem descrição, a descrição do NCM preenche o campo.</p>' +
-          '<input class="ncm-search item-ncm-search" id="item-ncm-search" type="search" placeholder="Buscar por código ou descrição">' +
-          '<div class="ncm-options" id="item-ncm-options"></div>' +
+          '<p class="dialog-sub">Busque por código ou descrição. Clique em um resultado para ver os detalhes e depois em <strong>Aplicar ao item</strong>.</p>' +
+          '<div class="ncm-picker-layout">' +
+            '<div class="ncm-picker-list">' +
+              '<input class="ncm-search item-ncm-search" id="item-ncm-search" type="search" placeholder="Buscar por código ou descrição">' +
+              '<div class="ncm-options" id="item-ncm-options"></div>' +
+            '</div>' +
+            '<aside class="ncm-picker-preview" id="item-ncm-preview"></aside>' +
+          '</div>' +
           '<div class="dialog-actions">' +
             '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
           '</div>' +
@@ -2328,22 +2512,53 @@
     var d = dialogEl.querySelector('dialog');
     var input = d.querySelector('#item-ncm-search');
     var box = d.querySelector('#item-ncm-options');
+    var previewBox = d.querySelector('#item-ncm-preview');
     var seq = 0;
     var lastResults = [];
+    var previewCode = item.ncm || '';
+    var previewNcm = null;
+
+    function findNcm(code) {
+      if (!code) return null;
+      return state.ncms.filter(function (n) { return n.codigo === code; })[0] ||
+        lastResults.filter(function (n) { return n.codigo === code; })[0] || null;
+    }
+
+    function renderPreview() {
+      if (!previewCode) {
+        previewBox.innerHTML =
+          '<div class="ncm-preview-empty"><strong>Sem NCM</strong><p>O item usa o padrão de tributos da negociação.</p></div>' +
+          '<div class="ncm-preview-actions"><button type="button" class="btn-primary btn-sm" data-apply-ncm>Usar sem NCM</button></div>';
+        return;
+      }
+      var n = previewNcm || findNcm(previewCode);
+      if (!n) {
+        previewBox.innerHTML = '<div class="ncm-preview-empty">Carregando NCM…</div>';
+        return;
+      }
+      var parts = ncmRowDisplay(n);
+      var rates = Calc.ratesFor(n, state.neg.payload.params, null);
+      previewBox.innerHTML =
+        '<div class="ncm-preview-code">' + esc(n.codigo) + '</div>' +
+        '<div class="ncm-preview-title">' + esc(parts.title) + '</div>' +
+        (parts.desc ? '<div class="ncm-preview-context">' + esc(parts.desc) + '</div>' : '') +
+        '<div class="ncm-preview-taxes">' + ncmRatePillsStatic(rates) + '</div>' +
+        '<div class="ncm-preview-actions"><button type="button" class="btn-primary btn-sm" data-apply-ncm>Aplicar ao item</button></div>';
+    }
 
     function renderList(list, needle) {
-      var html = '<button type="button" class="ncm-option ncm-option--none' + (!item.ncm ? ' is-current' : '') + '" data-code="">' +
+      var html = '<button type="button" class="ncm-option ncm-option--none' + (previewCode === '' ? ' is-preview' : '') + '" data-code="">' +
         '<span class="ncm-option-code">Sem NCM</span>' +
         '<span class="ncm-option-desc">Item sem vínculo tributário</span>' +
       '</button>';
       html += list.map(function (n) {
-        var p = ncmDisplayParts(n);
-        return '<button type="button" class="ncm-option' + (n.codigo === item.ncm ? ' is-current' : '') + '" data-code="' + esc(n.codigo) + '">' +
+        var d = ncmRowDisplay(n);
+        return '<button type="button" class="ncm-option' + (n.codigo === previewCode ? ' is-preview' : '') + '" data-code="' + esc(n.codigo) + '">' +
           '<span class="ncm-option-head">' +
             '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
-            '<span class="ncm-option-title">' + esc(p.main) + '</span>' +
+            '<span class="ncm-option-title">' + esc(d.title) + '</span>' +
           '</span>' +
-          (p.sub ? '<span class="ncm-option-context">' + esc(p.sub) + '</span>' : '') +
+          (d.desc ? '<span class="ncm-option-context">' + esc(d.desc) + '</span>' : '') +
           '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
         '</button>';
       }).join('');
@@ -2351,6 +2566,7 @@
         html += '<div class="ncm-empty">' + (needle ? 'Nenhum NCM encontrado.' : 'Digite para buscar no catálogo.') + '</div>';
       }
       box.innerHTML = html;
+      renderPreview();
     }
 
     async function paint(q) {
@@ -2376,22 +2592,36 @@
         });
       }
       lastResults = list;
+      if (previewCode && !findNcm(previewCode)) {
+        previewCode = list.length ? list[0].codigo : '';
+        previewNcm = findNcm(previewCode);
+      }
       renderList(list, needle);
     }
 
-    box.addEventListener('click', async function (ev) {
+    box.addEventListener('click', function (ev) {
       var opt = ev.target.closest('[data-code]');
       if (!opt) return;
-      var code = opt.getAttribute('data-code');
-      if (!code) {
+      previewCode = opt.getAttribute('data-code');
+      previewNcm = findNcm(previewCode);
+      var opts = box.querySelectorAll('.ncm-option');
+      for (var i = 0; i < opts.length; i++) {
+        opts[i].classList.toggle('is-preview', opts[i].getAttribute('data-code') === previewCode);
+      }
+      renderPreview();
+    });
+
+    d.addEventListener('click', async function (ev) {
+      var apply = ev.target.closest('[data-apply-ncm]');
+      if (!apply) return;
+      if (!previewCode) {
         item.ncm = '';
         toast('NCM removido do item.');
       } else {
-        var n = state.ncms.filter(function (x) { return x.codigo === code; })[0] ||
-          lastResults.filter(function (x) { return x.codigo === code; })[0];
+        var n = previewNcm || findNcm(previewCode);
         if (!n && CLOUD) {
           try {
-            var rows = await getNcmsByCodes([code]);
+            var rows = await getNcmsByCodes([previewCode]);
             n = rows[0];
           } catch (e) {
             toast('Não foi possível carregar o NCM: ' + msg(e), true);
@@ -2405,9 +2635,9 @@
         if (!state.ncms.some(function (x) { return x.codigo === n.codigo; })) {
           state.ncms = sortNcms(state.ncms.concat([n]));
         }
-        item.ncm = code;
+        item.ncm = previewCode;
         if (!String(item.nome || '').trim()) item.nome = n.descricao;
-        toast('NCM ' + code + ' aplicado ao item.');
+        toast('NCM ' + previewCode + ' aplicado ao item.');
       }
       d.close();
       rerenderItems();
@@ -2427,13 +2657,13 @@
     try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
   }
 
-  function openItemTaxDialog(index) {
+  function openItemTaxDialog(index, focusKey) {
     var item = state.neg && state.neg.payload.itens[index];
     if (!item) return;
     var current = state.ncms.filter(function (n) { return n.codigo === item.ncm; })[0] || null;
     var p = state.neg.payload.params;
     var base = Calc.ratesFor(current, p, null);
-    var ov = item.tributos || {};
+    var eff = Calc.ratesFor(current, p, item);
     var keys = [
       ['ii', 'II'],
       ['ipi', 'IPI'],
@@ -2441,22 +2671,36 @@
       ['cofins', 'COFINS'],
       ['icms', 'ICMS']
     ];
-    var fields = keys.map(function (k) {
-      var has = ov[k[0]] != null;
-      var val = has ? ov[k[0]] : '';
-      var ph = Calc.dec(base[k[0]], 2) + '% (padrão)';
-      return '<label>' + k[1] + ' (%)<input name="' + k[0] + '" type="number" min="0" step="0.01" value="' + esc(val) + '" placeholder="' + esc(ph) + '"></label>';
+    var ncmInfo = current
+      ? 'NCM ' + current.codigo + ' · ' + (ncmRowDisplay(current).desc || ncmRowDisplay(current).title)
+      : 'Sem NCM · padrão da negociação';
+    var rows = keys.map(function (k) {
+      var key = k[0];
+      var src = Math.abs(eff[key] - base[key]) > 1e-9 ? 'personalizado' : (current && current[key] != null ? 'NCM' : 'parâmetro');
+      return '<div class="tax-modal-row tax-row--' + key + '" data-tax-row="' + key + '">' +
+        '<span class="tax-row-label"><i></i>' + k[1] + '</span>' +
+        '<label class="tax-input-wrap"><input name="' + key + '" type="number" min="0" step="0.01" inputmode="decimal" value="' + eff[key] + '"><span>%</span></label>' +
+        '<span class="tax-source' + (src === 'personalizado' ? ' is-custom' : '') + '" data-tax-source="' + key + '">' + src + '</span>' +
+        '<button type="button" class="tax-row-reset" data-reset-tax="' + key + '" title="Usar NCM/parâmetro">↺</button>' +
+      '</div>';
     }).join('');
+    var total = eff.ii + eff.ipi + eff.pis + eff.cofins + eff.icms;
 
     dialogEl.innerHTML =
-      '<dialog>' +
+      '<dialog class="dialog-tax">' +
         '<form class="dialog-body" id="item-tax-form" novalidate>' +
-          '<h2>Tributos do item</h2>' +
-          '<p class="dialog-sub">Preencha só o que quiser personalizar. Em branco, o item usa o NCM e, depois, o padrão da negociação.</p>' +
-          '<div class="dialog-fields ncm-fields">' + fields + '</div>' +
-          '<p class="dialog-note">Precedência: item personalizado → NCM → padrão da negociação. O ICMS é calculado por dentro.</p>' +
+          '<div class="tax-modal-head">' +
+            '<div>' +
+              '<span class="tax-panel-eyebrow">Tributos do item</span>' +
+              '<h2>II, IPI, PIS, COFINS e ICMS</h2>' +
+              '<p class="dialog-sub">' + esc(ncmInfo) + '</p>' +
+            '</div>' +
+            '<span class="tax-modal-load" id="tax-modal-load">Carga nominal ' + Calc.dec(total, 2) + '%</span>' +
+          '</div>' +
+          '<div class="tax-modal-grid">' + rows + '</div>' +
+          '<p class="dialog-note">Igual ao padrão, o tributo herda do NCM/parâmetro. Use ↺ para voltar ao padrão.</p>' +
           '<div class="dialog-actions">' +
-            '<button type="button" class="btn-ghost" data-reset>Restaurar padrão</button>' +
+            '<button type="button" class="btn-ghost" data-reset-all>Restaurar padrão</button>' +
             '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
             '<button type="submit" class="btn-primary">Salvar</button>' +
           '</div>' +
@@ -2465,27 +2709,55 @@
 
     var d = dialogEl.querySelector('dialog');
     var form = d.querySelector('form');
+    var load = d.querySelector('#tax-modal-load');
+
+    function sourceFor(key, value) {
+      if (Math.abs(value - base[key]) > 1e-9) return 'personalizado';
+      return current && current[key] != null ? 'NCM' : 'parâmetro';
+    }
+
+    function updateMeta() {
+      var totalNow = 0;
+      keys.forEach(function (k) {
+        var input = form.elements[k[0]];
+        var value = Calc.num(input.value);
+        totalNow += value;
+        var badge = form.querySelector('[data-tax-source="' + k[0] + '"]');
+        var src = sourceFor(k[0], value);
+        if (badge) {
+          badge.textContent = src;
+          badge.classList.toggle('is-custom', src === 'personalizado');
+        }
+      });
+      if (load) load.textContent = 'Carga nominal ' + Calc.dec(totalNow, 2) + '%';
+    }
+
     function closeAndPaint() {
       d.close();
       rerenderItems();
       calcAndPaint();
       scheduleSave();
     }
-    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
-    d.querySelector('[data-reset]').onclick = function () {
-      delete item.tributos;
-      toast('Tributos do item voltaram ao padrão.');
-      closeAndPaint();
+
+    form.addEventListener('input', updateMeta);
+    form.querySelectorAll('[data-reset-tax]').forEach(function (btn) {
+      btn.onclick = function () {
+        var key = btn.getAttribute('data-reset-tax');
+        form.elements[key].value = base[key];
+        updateMeta();
+      };
+    });
+    d.querySelector('[data-reset-all]').onclick = function () {
+      keys.forEach(function (k) { form.elements[k[0]].value = base[k[0]]; });
+      updateMeta();
     };
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
     d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var f = form.elements;
       var out = {};
       keys.forEach(function (k) {
-        var raw = String(f[k[0]].value || '').trim();
-        if (raw === '') return;
-        var v = Calc.num(raw);
+        var v = Calc.num(form.elements[k[0]].value);
         if (Math.abs(v - base[k[0]]) > 1e-9) out[k[0]] = v;
       });
       if (Object.keys(out).length) item.tributos = out;
@@ -2494,8 +2766,10 @@
       closeAndPaint();
     });
     d.showModal();
-    var first = d.querySelector('input[name="ii"]');
-    if (first) first.focus();
+    var focusInput = form.elements[focusKey] || form.elements.ii;
+    if (focusInput) {
+      try { focusInput.focus({ preventScroll: true }); } catch (e) { focusInput.focus(); }
+    }
   }
 
   function openItemPhotoDialog(index) {
@@ -2574,7 +2848,124 @@
     d.showModal();
   }
 
-  function itemsTableMarkup(n) {
+  function entryCodeInput(it, i) {
+    return '<input class="cell t narrow" data-i="' + i + '" data-f="cod" value="' + esc(it.cod) + '" placeholder="Código">';
+  }
+
+  function entryNameInput(it, i) {
+    return '<input class="cell t" data-i="' + i + '" data-f="nome" value="' + esc(it.nome) + '" placeholder="Descrição do produto">';
+  }
+
+  function entryField(label, control) {
+    return '<label class="entry-field"><span>' + label + '</span>' + control + '</label>';
+  }
+
+  function itemNumericFields(it, i) {
+    return entryField('Qtd', '<input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="qtd" value="' + esc(it.qtd) + '">') +
+      entryField('FOB unit. (US$)', '<input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="fob" value="' + esc(it.fob) + '">') +
+      entryField('CBM unit.', '<input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="cbm" value="' + esc(it.cbm) + '">') +
+      entryField('Peso unit. (kg)', '<input class="cell" type="number" step="any" min="0" inputmode="decimal" data-i="' + i + '" data-f="kg" value="' + esc(it.kg) + '">');
+  }
+
+  function itemRowTwoLines(it, i) {
+    return '<tr class="item-entry-main">' +
+      '<td>' + entryCodeInput(it, i) + '</td>' +
+      '<td class="item-desc-cell">' + entryNameInput(it, i) + ncmSelectHtml(it, i) + '</td>' +
+      '<td class="actions-col">' + itemActions(it, i) + '</td>' +
+    '</tr>' +
+    '<tr class="item-entry-fields"><td colspan="3"><div class="item-entry-grid">' + itemNumericFields(it, i) + '</div></td></tr>' +
+    (state.taxPanelIndex === i ? '<tr class="item-tax-panel-row"><td colspan="3">' + itemTaxPanel(it, i) + '</td></tr>' : '');
+  }
+
+  function itemDeleteAction(it, i) {
+    return '<button type="button" class="row-del" data-act="del-item" data-i="' + i + '" title="Remover item" aria-label="Remover item">' + ICON.trash + '</button>';
+  }
+
+  function ncmCardLine(it, i) {
+    var selected = it.ncm || '';
+    var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
+    var d = ncmRowDisplay(current);
+    var fullTitle = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
+    return '<div class="ncm-card-line">' +
+      '<button type="button" class="ncm-chip' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(fullTitle) + '">' +
+        esc(selected || 'NCM') +
+      '</button>' +
+      '<span class="ncm-name"><strong>' + esc(d.title) + '</strong>' +
+        (d.desc ? '<small>' + esc(d.desc) + '</small>' : '') +
+      '</span>' +
+    '</div>';
+  }
+
+  function taxSummaryCard(it, i, r) {
+    var custom = itemHasTaxOverride(it);
+    var items = [['ii', 'II', r.ii], ['ipi', 'IPI', r.ipi], ['pis', 'PIS', r.pis], ['cofins', 'COFINS', r.cofins], ['icms', 'ICMS', r.icms]].map(function (x) {
+      return '<span class="tax-sum tax-sum--' + x[0] + '"><i></i>' + x[1] + ' <b>' + Calc.dec(x[2], 2) + '%</b></span>';
+    }).join('');
+    return '<button type="button" class="item-tax-summary' + (custom ? ' is-custom' : '') + '" data-act="item-tax-panel" data-i="' + i + '" title="Ajustar tributos deste item">' +
+      items + '<span class="tax-sum-action">' + (custom ? 'personalizado' : 'ajustar') + '</span>' +
+    '</button>';
+  }
+
+  function itemCardEntry(it, i) {
+    var selected = it.ncm || '';
+    var current = state.ncms.filter(function (n) { return n.codigo === selected; })[0] || null;
+    var p = state.neg && state.neg.payload ? state.neg.payload.params : Calc.DEFAULTS;
+    var r = Calc.ratesFor(current, p, it);
+    var d = ncmRowDisplay(current);
+    var fullTitle = current ? ncmDisplayDescription(current) : 'Sem NCM · padrão da negociação';
+    return '<article class="item-entry-card item-entry-card--fiscal">' +
+      '<div class="item-photo-col">' +
+        '<button type="button" class="item-photo-thumb' + (it.imagem ? ' has-photo' : '') + '" data-act="item-photo" data-i="' + i + '" title="Foto do item" aria-label="Foto do item">' +
+          (it.imagem ? '<img src="' + esc(it.imagem) + '" alt="">' : '<span class="item-photo-empty">' + ICON.image + '</span>') +
+        '</button>' +
+      '</div>' +
+      '<div class="item-fiscal-main">' +
+        '<div class="item-entry-card-top">' +
+          '<div class="item-code">' + entryCodeInput(it, i) + '</div>' +
+          '<div class="item-name">' + entryNameInput(it, i) + '</div>' +
+          '<div class="item-actions">' + itemDeleteAction(it, i) + '</div>' +
+        '</div>' +
+        '<div class="item-fiscal-fields">' + itemNumericFields(it, i) + '</div>' +
+      '</div>' +
+      '<aside class="item-fiscal-col">' +
+        '<button type="button" class="ncm-select-input' + (selected ? '' : ' is-empty') + '" data-act="pick-item-ncm" data-i="' + i + '" title="' + esc(fullTitle) + '">' +
+          '<span class="ncm-select-icon">' + ICON.search + '</span>' +
+          '<span class="ncm-select-text">' +
+            '<strong>' + esc(selected || 'Selecionar NCM') + '</strong>' +
+            '<small>' + esc(selected ? (d.desc || d.title) : 'Buscar por código ou descrição') + '</small>' +
+          '</span>' +
+          '<span class="ncm-select-chevron">' + ICON.chevron + '</span>' +
+        '</button>' +
+        taxSummaryCard(it, i, r) +
+      '</aside>' +
+      (state.taxPanelIndex === i ? itemTaxPanel(it, i) : '') +
+    '</article>';
+  }
+
+  function itemColumnsEntry(it, i) {
+    return '<article class="item-entry-card item-entry-card--cols">' +
+      '<div class="item-entry-col-main">' +
+        '<div class="item-entry-card-top">' +
+          '<div class="item-code">' + entryCodeInput(it, i) + '</div>' +
+          '<div class="item-name">' + entryNameInput(it, i) + '</div>' +
+        '</div>' +
+        ncmSelectHtml(it, i) +
+      '</div>' +
+      '<div class="item-entry-card-grid item-entry-card-grid--cols">' + itemNumericFields(it, i) + '</div>' +
+      '<div class="item-actions">' + itemActions(it, i) + '</div>' +
+      (state.taxPanelIndex === i ? itemTaxPanel(it, i) : '') +
+    '</article>';
+  }
+
+  function itemsEntryTotalBar() {
+    return '<div class="items-total-bar">' +
+      '<span>Quantidade <b id="items-total-qty">—</b></span>' +
+      '<span>FOB total <b id="items-total-fob">—</b></span>' +
+      '<span>CBM total <b id="items-total-cbm">—</b></span>' +
+    '</div>';
+  }
+
+  function itemsSingleLineMarkup(n) {
     var body = n.payload.itens.length
       ? n.payload.itens.map(itemRow).join('')
       : '<tr><td colspan="7"><div class="items-empty">Nenhum item ainda. Use “Adicionar item”.</div></td></tr>';
@@ -2592,6 +2983,70 @@
       '</tr></tfoot>' +
     '</table></div>' +
     '<p class="scroll-hint">Deslize a tabela para ver todas as colunas.</p>';
+  }
+
+  function itemsTwoLinesMarkup(n) {
+    var body = n.payload.itens.length
+      ? n.payload.itens.map(itemRowTwoLines).join('')
+      : '<tr><td colspan="3"><div class="items-empty">Nenhum item ainda. Use “Adicionar item”.</div></td></tr>';
+    return '<div class="table-wrap"><table class="min-items min-items--entry">' +
+      '<thead><tr><th>Código</th><th>Descrição</th><th></th></tr></thead>' +
+      '<tbody id="tbody-items">' + body + '</tbody>' +
+      '<tfoot><tr class="items-total">' +
+        '<td></td>' +
+        '<td>Total <span class="items-total-inline">· Qtd <b id="items-total-qty">—</b> · FOB <b id="items-total-fob">—</b> · CBM <b id="items-total-cbm">—</b></span></td>' +
+        '<td></td>' +
+      '</tr></tfoot>' +
+    '</table></div>';
+  }
+
+  function itemsCardsMarkup(n) {
+    var body = n.payload.itens.length
+      ? n.payload.itens.map(itemCardEntry).join('')
+      : '<div class="items-empty">Nenhum item ainda. Use “Adicionar item”.</div>';
+    return '<div class="items-entry-cards">' + body + itemsEntryTotalBar() + '</div>';
+  }
+
+  function itemsColumnsMarkup(n) {
+    var body = n.payload.itens.length
+      ? n.payload.itens.map(itemColumnsEntry).join('')
+      : '<div class="items-empty">Nenhum item ainda. Use “Adicionar item”.</div>';
+    return '<div class="items-entry-cards">' + body + itemsEntryTotalBar() + '</div>';
+  }
+
+  function entryLayoutButton(id, label) {
+    return '<button type="button" data-item-entry-layout="' + id + '" class="' + (state.itemEntryLayout === id ? 'is-active' : '') + '">' + label + '</button>';
+  }
+
+  function ncmStyleButton(id, label) {
+    return '<button type="button" data-ncm-style="' + id + '" class="' + (state.ncmStyle === id ? 'is-active' : '') + '">' + label + '</button>';
+  }
+
+  function setNcmStyle(style) {
+    if (state.ncmStyle === style) return;
+    state.ncmStyle = style;
+    rerenderItems();
+    calcAndPaint();
+    var buttons = document.querySelectorAll('[data-ncm-style]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('is-active', buttons[i].getAttribute('data-ncm-style') === style);
+    }
+  }
+
+  function setItemEntryLayout(layout) {
+    if (state.itemEntryLayout === layout) return;
+    state.itemEntryLayout = layout;
+    var view = byId('items-view');
+    if (view && state.neg) view.innerHTML = itemsTableMarkup(state.neg);
+    var buttons = document.querySelectorAll('[data-item-entry-layout]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('is-active', buttons[i].getAttribute('data-item-entry-layout') === layout);
+    }
+    calcAndPaint();
+  }
+
+  function itemsTableMarkup(n) {
+    return itemsCardsMarkup(n);
   }
 
   function productKpisMarkup() {
@@ -2839,6 +3294,7 @@
         return;
       }
       state.ncms = [];
+      state.taxPanelIndex = null;
       try {
         await ensureNcmsForItems(neg.payload.itens);
       } catch (e) {
@@ -3807,6 +4263,7 @@
 
   function removeItem(index) {
     if (!state.neg) return;
+    state.taxPanelIndex = null;
     state.neg.payload.itens.splice(index, 1);
     rerenderItems();
     calcAndPaint();
@@ -4060,6 +4517,33 @@
       paintClientsTable();
       return;
     }
+    if (t && t.dataset && t.dataset.taxI != null) {
+      var taxIdx = Number(t.dataset.taxI);
+      var taxKey = t.dataset.taxKey;
+      var taxItem = state.neg && state.neg.payload.itens[taxIdx];
+      if (!taxItem || !taxKey) return;
+      if (!taxItem.tributos) taxItem.tributos = {};
+      taxItem.tributos[taxKey] = Calc.num(t.value);
+      var panel = t.closest('[data-tax-panel]');
+      if (panel) {
+        var siblings = panel.querySelectorAll('[data-tax-key="' + taxKey + '"]');
+        for (var si = 0; si < siblings.length; si++) {
+          if (siblings[si] !== t) siblings[si].value = t.value;
+        }
+        var src = panel.querySelector('[data-tax-source="' + taxKey + '"]');
+        if (src) { src.textContent = 'personalizado'; src.classList.add('is-custom'); }
+        var load = panel.querySelector('.tax-panel-load');
+        if (load) {
+          var pp = state.neg.payload.params;
+          var cur = state.ncms.filter(function (n) { return n.codigo === taxItem.ncm; })[0] || null;
+          var rr = Calc.ratesFor(cur, pp, taxItem);
+          load.textContent = 'Carga nominal: ' + Calc.dec(rr.ii + rr.ipi + rr.pis + rr.cofins + rr.icms, 2) + '%';
+        }
+      }
+      calcAndPaint();
+      scheduleSave();
+      return;
+    }
     if (!state.neg || !t || !t.dataset) return;
     if (!applyField(t)) return;
     calcAndPaint();
@@ -4169,6 +4653,10 @@
       renderList();
     }
     else if (act === 'pick-item-ncm') { ev.preventDefault(); openItemNcmPicker(Number(el.getAttribute('data-i'))); }
+    else if (act === 'item-tax-panel') { ev.preventDefault(); openItemTaxDialog(Number(el.getAttribute('data-i')), el.getAttribute('data-tax') || ''); }
+    else if (act === 'close-tax-panel') { ev.preventDefault(); closeTaxPanel(); }
+    else if (act === 'reset-tax') { ev.preventDefault(); resetItemTax(Number(el.getAttribute('data-i')), el.getAttribute('data-tax')); }
+    else if (act === 'reset-item-taxes') { ev.preventDefault(); resetItemTaxes(Number(el.getAttribute('data-i'))); }
     else if (act === 'item-taxes') { ev.preventDefault(); openItemTaxDialog(Number(el.getAttribute('data-i'))); }
     else if (act === 'item-photo') { ev.preventDefault(); openItemPhotoDialog(Number(el.getAttribute('data-i'))); }
     else if (act === 'add-item') { ev.preventDefault(); addItem(); }

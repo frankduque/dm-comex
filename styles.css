@@ -449,6 +449,20 @@ dialog.dialog-wide{max-width:min(820px,calc(100vw - 32px));max-height:calc(100vh
 .ncm-option:last-child{border-bottom:0}
 .ncm-option:hover{background:#f5f9ff}
 .ncm-option.is-current{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--blue)}
+.ncm-option.is-preview{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--blue)}
+.ncm-picker-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(260px,.9fr);gap:14px;margin-top:14px}
+.ncm-picker-list{min-width:0}
+.ncm-picker-list .item-ncm-search{margin-top:0}
+.ncm-picker-list .ncm-options{max-height:min(48vh,380px)}
+.ncm-picker-preview{border:1px solid var(--line);border-radius:12px;background:#f7fafe;padding:14px;min-height:220px}
+.ncm-preview-code{font-size:16px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.ncm-preview-title{margin-top:7px;font-size:13px;font-weight:800;line-height:1.35;color:var(--ink)}
+.ncm-preview-context{margin-top:4px;font-size:10px;line-height:1.45;color:var(--muted)}
+.ncm-preview-taxes{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.ncm-preview-actions{margin-top:14px}
+.ncm-preview-empty{font-size:11px;line-height:1.5;color:var(--muted)}
+.ncm-preview-empty strong{display:block;margin-bottom:3px;font-size:13px;color:var(--ink)}
+@media (max-width:760px){.ncm-picker-layout{grid-template-columns:1fr}.ncm-picker-preview{min-height:0}}
 .item-ncm-search{width:100%;margin-top:14px}
 .ncm-option-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .ncm-option-code{display:inline;font-size:10.5px;font-weight:800;letter-spacing:.02em;color:var(--ink);white-space:nowrap}
@@ -817,7 +831,265 @@ table.min-items thead th:nth-child(2){text-align:left}
   .exp-toolbar select{width:100%}
   .exp-toolbar .btn-ghost{width:100%;justify-content:center}
 }
-.items-toolbar{display:flex;justify-content:flex-end;margin:0 0 10px}
+.items-toolbar{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.entry-layout-switch{display:flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:#f5f9fe;flex-wrap:wrap}
+.entry-layout-switch button{
+  border:0;background:transparent;padding:6px 10px;border-radius:7px;font:inherit;
+  font-size:10px;font-weight:800;color:var(--muted);cursor:pointer;
+  transition:background-color .12s ease,color .12s ease,box-shadow .12s ease;
+}
+.entry-layout-switch button:hover{color:var(--blue)}
+.entry-layout-switch button.is-active{background:#fff;color:var(--blue);box-shadow:0 2px 7px rgba(18,41,65,.08)}
+table.min-items--entry{min-width:0;table-layout:fixed}
+table.min-items--entry th:nth-child(1),table.min-items--entry td:nth-child(1){width:96px}
+table.min-items--entry th:nth-child(2),table.min-items--entry td:nth-child(2){width:auto}
+table.min-items--entry th:nth-child(3),table.min-items--entry td:nth-child(3){width:78px}
+table.min-items--entry thead th:nth-child(2){text-align:left}
+table.min-items--entry .item-entry-main td{border-bottom:0}
+table.min-items--entry .item-entry-fields td{background:#f7fafe;padding:8px 10px;border-bottom:1px solid var(--line)}
+.item-entry-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}
+.entry-field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.entry-field > span{font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.entry-field .cell{width:100%}
+.items-entry-cards{display:grid;gap:10px}
+.item-entry-card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:12px}
+.item-entry-card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.item-code{width:96px;flex:none}
+.item-name{flex:1 1 220px;min-width:160px}
+.item-actions{display:flex;align-items:center;gap:2px;margin-left:auto}
+.item-entry-card .item-ncm-inline{margin-top:8px}
+.item-entry-card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px;margin-top:10px}
+.item-entry-card-grid--cols{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+.item-entry-card--cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,.9fr) auto;gap:14px;align-items:start}
+.item-entry-col-main{min-width:0}
+.item-entry-card--cols > .item-actions{margin-left:0}
+.item-entry-card--cols > .tax-panel{grid-column:1/-1}
+.item-entry-card--compact{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px 12px;align-items:start}
+.item-photo-col{min-width:0}
+.item-photo-thumb{
+  width:86px;height:86px;padding:0;border:1px solid var(--line);border-radius:12px;
+  background:#fbfdff;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;overflow:hidden;color:var(--muted);
+}
+.item-photo-thumb img{width:100%;height:100%;object-fit:contain;background:#fff}
+.item-photo-thumb.has-photo{border-color:#dbe5f1}
+.item-photo-empty{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.item-photo-empty svg{width:22px;height:22px;opacity:.45}
+.item-compact-main{min-width:0}
+.item-compact-meta{display:flex;align-items:flex-end;gap:8px 10px;flex-wrap:wrap;margin-top:8px}
+.ncm-card-line{display:flex;align-items:center;gap:7px;flex:1 1 220px;min-width:0}
+.ncm-card-line .ncm-name{flex:1 1 120px}
+.item-numeric-inline{display:grid;grid-template-columns:repeat(4,minmax(54px,1fr));gap:6px;flex:1 1 300px;min-width:0}
+.item-numeric-inline .entry-field > span{font-size:7px}
+.item-numeric-inline .cell{padding:5px 6px;font-size:11px;min-height:30px}
+.item-tax-summary{
+  display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:5px 7px;
+  border:1px solid var(--line);border-radius:9px;background:#fbfdff;
+  font:inherit;font-size:8px;font-weight:700;color:var(--ink);cursor:pointer;
+  flex:0 1 auto;min-height:34px;
+}
+.item-tax-summary:hover{border-color:#bcd3f0;background:#fff}
+.item-tax-summary.is-custom{border-color:rgba(239,171,63,.6);background:var(--amber-soft)}
+.tax-sum{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:10px}
+.tax-sum i{width:5px;height:5px;border-radius:50%;display:inline-block}
+.tax-sum b{font-weight:800;font-size:10px;font-variant-numeric:tabular-nums}
+.tax-sum--ii i{background:#2464c5}
+.tax-sum--ipi i{background:#7c5cff}
+.tax-sum--pis i{background:#18a5b8}
+.tax-sum--cofins i{background:#efab3f}
+.tax-sum--icms i{background:#e05a4f}
+.tax-sum-action{font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--blue)}
+.item-tax-summary.is-custom .tax-sum-action{color:var(--amber-ink)}
+.item-entry-card--compact > .tax-panel{grid-column:1/-1}
+.item-entry-card--fiscal{
+  display:grid;grid-template-columns:92px minmax(0,1fr) minmax(320px,360px);
+  gap:0;padding:0;overflow:hidden;align-items:stretch;
+}
+.item-entry-card--fiscal .item-photo-col{
+  padding:10px;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:center;background:#fbfdff;
+}
+.item-fiscal-main{padding:10px;min-width:0}
+.item-fiscal-fields{display:grid;grid-template-columns:repeat(4,minmax(54px,1fr));gap:6px;margin-top:6px}
+.item-fiscal-fields .entry-field > span{font-size:7px}
+.item-fiscal-fields .cell{padding:5px 6px;font-size:11px;min-height:30px}
+.item-fiscal-col{
+  padding:10px 12px;background:#f7fafe;border-left:1px solid var(--line);
+  display:flex;flex-direction:column;gap:6px;justify-content:flex-start;min-width:0;
+}
+.ncm-select-input{
+  display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;
+  border:1px solid var(--line);border-radius:9px;background:#fff;
+  font:inherit;color:var(--ink);cursor:pointer;text-align:left;
+  transition:border-color .12s ease,box-shadow .12s ease;
+}
+.ncm-select-input:hover{border-color:#bcd3f0}
+.ncm-select-input:focus{border-color:var(--blue);outline:none;box-shadow:0 0 0 3px rgba(36,100,197,.12)}
+.ncm-select-input.is-empty{color:var(--muted)}
+.ncm-select-icon{display:flex;width:14px;height:14px;flex:none;color:var(--muted)}
+.ncm-select-icon svg{width:14px;height:14px}
+.ncm-select-text{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
+.ncm-select-text strong{font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ncm-select-text small{font-size:9px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ncm-select-chevron{display:flex;width:14px;height:14px;flex:none;color:var(--muted)}
+.ncm-select-chevron svg{width:14px;height:14px}
+.ncm-fiscal-stack{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.ncm-fiscal-stack .ncm-name{min-width:0}
+.ncm-fiscal-stack .ncm-name strong{display:block;white-space:normal}
+.ncm-fiscal-stack .ncm-name small{display:block;white-space:normal}
+.item-fiscal-col .item-tax-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 10px;width:100%;flex:none;padding:6px 8px;font-size:10px;min-height:40px}
+.item-fiscal-col .tax-sum-action{grid-column:1/-1;text-align:right;margin-top:2px}
+.item-entry-card--fiscal > .tax-panel{grid-column:1/-1}
+@media (max-width:1050px){.item-entry-card--fiscal{grid-template-columns:92px minmax(0,1fr) 310px}}
+@media (max-width:850px){
+  .item-entry-card--fiscal{grid-template-columns:72px minmax(0,1fr)}
+  .item-entry-card--fiscal .item-photo-col{padding:8px}
+  .item-fiscal-col{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}
+  .item-fiscal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+dialog.dialog-tax{max-width:min(560px,calc(100vw - 32px))}
+.tax-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.tax-modal-load{
+  display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;
+  background:var(--soft);color:var(--blue);font-size:9px;font-weight:800;white-space:nowrap;
+}
+.tax-modal-grid{display:grid;gap:6px;margin-top:14px}
+.tax-modal-row{
+  display:grid;grid-template-columns:72px minmax(0,1fr) 88px 28px;align-items:center;gap:8px;
+  padding:6px 8px;border:1px solid #eef2f8;border-radius:9px;background:#fbfdff;
+}
+.tax-input-wrap{display:flex;align-items:center;border:1px solid var(--line);border-radius:7px;background:#fff;overflow:hidden}
+.tax-input-wrap input{
+  width:100%;padding:6px 8px;border:0;outline:none;background:transparent;
+  font:inherit;font-size:12px;font-weight:700;text-align:right;color:var(--ink);
+  -moz-appearance:textfield;
+}
+.tax-input-wrap input::-webkit-outer-spin-button,
+.tax-input-wrap input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.tax-input-wrap > span{
+  align-self:stretch;display:flex;align-items:center;padding:0 8px;
+  border-left:1px solid var(--line);background:#f7fafe;font-size:10px;font-weight:800;color:var(--muted);
+}
+.dialog-tax .dialog-actions{justify-content:flex-end}
+.dialog-tax [data-reset-all]{margin-right:auto}
+@media (max-width:600px){
+  .tax-modal-row{
+    grid-template-columns:60px minmax(0,1fr) 28px;
+    grid-template-areas:"label input reset" "source source source";
+    row-gap:4px;
+  }
+  .tax-modal-row .tax-row-label{grid-area:label}
+  .tax-modal-row .tax-input-wrap{grid-area:input}
+  .tax-modal-row .tax-source{grid-area:source;text-align:left}
+  .tax-modal-row .tax-row-reset{grid-area:reset;justify-self:end}
+}
+@media (max-width:720px){
+  .item-entry-card--compact{grid-template-columns:72px minmax(0,1fr);gap:8px}
+  .item-photo-thumb{width:68px;height:68px}
+  .item-numeric-inline{grid-template-columns:repeat(2,minmax(0,1fr));flex-basis:100%}
+}
+.items-total-bar{
+  display:flex;align-items:center;justify-content:flex-end;gap:20px;flex-wrap:wrap;
+  padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#f7fafe;
+  font-size:11px;color:var(--muted);
+}
+.items-total-bar b{color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums}
+.items-toolbar-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ncm-style-switch{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:#f5f9fe}
+.ncm-style-switch > span{font-size:8px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 4px}
+.ncm-style-switch button{
+  border:0;background:transparent;padding:6px 9px;border-radius:7px;font:inherit;
+  font-size:10px;font-weight:800;color:var(--muted);cursor:pointer;
+  transition:background-color .12s ease,color .12s ease,box-shadow .12s ease;
+}
+.ncm-style-switch button:hover{color:var(--blue)}
+.ncm-style-switch button.is-active{background:#fff;color:var(--blue);box-shadow:0 2px 7px rgba(18,41,65,.08)}
+.ncm-chip{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid var(--line);
+  border-radius:999px;background:#fff;font:inherit;font-size:10px;font-weight:800;
+  color:var(--ink);cursor:pointer;white-space:nowrap;
+  transition:border-color .12s ease,color .12s ease,background-color .12s ease;
+}
+.ncm-chip::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--blue)}
+.ncm-chip:hover{border-color:#bcd3f0;color:var(--blue);background:#fbfdff}
+.ncm-chip.is-empty{color:var(--muted)}
+.ncm-chip.is-empty::before{background:#c9d6e6}
+.item-ncm-inline--pills{display:grid;gap:6px}
+.ncm-main-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}
+.ncm-name{display:flex;flex-direction:column;gap:1px;flex:1 1 160px;min-width:0}
+.ncm-name strong{font-size:9.5px;font-weight:800;line-height:1.3;color:var(--ink)}
+.ncm-name small{font-size:8.5px;line-height:1.35;color:var(--muted)}
+.ncm-fiscal-name{display:flex;flex-direction:column;gap:1px;flex:1 1 160px;min-width:0}
+.ncm-fiscal-name strong{font-size:9.5px;font-weight:800;line-height:1.3;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncm-fiscal-name small{font-size:8.5px;line-height:1.35;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncm-tax-pills{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 auto}
+.tax-pill{
+  display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--line);
+  border-radius:999px;background:#fff;font:inherit;font-size:8.5px;font-weight:700;
+  color:var(--ink);cursor:pointer;transition:border-color .12s ease,background-color .12s ease;
+}
+.tax-pill i{width:5px;height:5px;border-radius:50%;display:inline-block}
+.tax-pill b{font-weight:800;font-variant-numeric:tabular-nums}
+.tax-pill:hover{border-color:#bcd3f0;background:#fbfdff}
+.tax-pill.is-custom{border-color:rgba(239,171,63,.6);background:var(--amber-soft);color:var(--amber-ink)}
+.tax-pill--ii i,.seg-ii,.tax-row--ii i{background:#2464c5}
+.tax-pill--ipi i,.seg-ipi,.tax-row--ipi i{background:#7c5cff}
+.tax-pill--pis i,.seg-pis,.tax-row--pis i{background:#18a5b8}
+.tax-pill--cofins i,.seg-cofins,.tax-row--cofins i{background:#efab3f}
+.tax-pill--icms i,.seg-icms,.tax-row--icms i{background:#e05a4f}
+.ncm-fiscal-card{border:1px solid var(--line);border-radius:12px;background:#fbfdff;padding:8px 10px;margin-top:6px}
+.ncm-fiscal-card.is-custom{border-color:rgba(239,171,63,.55);background:var(--amber-soft)}
+.ncm-fiscal-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ncm-fiscal-title{font-size:9.5px;font-weight:600;color:var(--muted);flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncm-fiscal-bar{display:flex;height:5px;border-radius:999px;overflow:hidden;margin:7px 0 6px;background:#eef2f8}
+.ncm-fiscal-seg{display:block;min-width:2px}
+.item-tax-panel-row td{padding:0 !important;border-bottom:1px solid var(--line)}
+.tax-panel{padding:14px 16px;background:#f7fafe;border-top:1px solid #e3eaf4}
+.tax-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.tax-panel-eyebrow{display:block;font-size:8px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.tax-panel-head strong{display:block;margin-top:2px;font-size:12px;font-weight:800;color:var(--ink)}
+.tax-panel-head small{display:block;margin-top:2px;font-size:10px;color:var(--muted)}
+.tax-panel-rows{display:grid;gap:6px}
+.tax-row{
+  display:grid;grid-template-columns:86px minmax(120px,1fr) 76px 86px 28px;align-items:center;gap:8px;
+  padding:5px 6px;border-radius:8px;background:#fff;border:1px solid #eef2f8;
+}
+.tax-row-label{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tax-row input[type="range"]{width:100%;accent-color:var(--blue);cursor:pointer}
+.tax-row input[type="number"]{
+  width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:7px;background:#fbfdff;
+  font:inherit;font-size:11px;font-weight:700;text-align:right;color:var(--ink);outline:none;
+}
+.tax-row input[type="number"]:focus{border-color:var(--blue);background:#fff}
+.tax-source{font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:center}
+.tax-source.is-custom{color:var(--amber-ink)}
+.tax-row-reset{border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:2px}
+.tax-row-reset:hover{color:var(--blue)}
+.tax-panel-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap}
+.tax-panel-hint{font-size:9px;color:var(--muted)}
+@media (max-width:900px){.ncm-fiscal-title{flex-basis:100%}}
+@media (max-width:700px){
+  .tax-row{
+    grid-template-columns:72px minmax(0,1fr) 66px;
+    grid-template-areas:"label range num" "source source reset";
+    row-gap:4px;
+  }
+  .tax-row-label{grid-area:label}
+  .tax-row input[type="range"]{grid-area:range}
+  .tax-row input[type="number"]{grid-area:num}
+  .tax-source{grid-area:source;text-align:left}
+  .tax-row-reset{grid-area:reset;justify-self:end}
+}
+@media (max-width:900px){
+  .item-entry-grid,.item-entry-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .item-entry-card--cols{grid-template-columns:1fr}
+}
+@media (max-width:600px){
+  .items-toolbar{align-items:stretch}
+  .entry-layout-switch{justify-content:center}
+  .item-entry-card-grid,
+  .item-entry-card-grid--cols{grid-template-columns:1fr}
+  .items-total-bar{justify-content:flex-start}
+}
 @media (max-width:600px){.items-toolbar{justify-content:stretch}.items-toolbar .btn-ghost{width:100%;justify-content:center}}
 @media (max-width:980px){.prod-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:720px){.prod-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
