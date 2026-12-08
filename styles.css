@@ -366,7 +366,7 @@ table.ncm-registry{width:100%;min-width:760px;border-collapse:collapse;font-size
 .ncm-registry tbody td:nth-child(2){text-align:left;white-space:normal}
 .ncm-registry tbody td:nth-child(1) strong{font-size:12px;font-weight:800;letter-spacing:.02em}
 .ncm-registry tbody td:nth-child(2){color:var(--muted);line-height:1.4}
-.ncm-desc-main{display:block;color:var(--ink);font-weight:600}
+.ncm-desc-main{display:block;color:var(--ink);font-weight:800}
 .ncm-desc-context{display:block;margin-top:2px;font-size:9px;line-height:1.35;color:#7a8aa3}
 .ncm-registry tbody tr:hover{background:#fbfdff}
 .ncm-registry tbody tr:last-child td{border-bottom:0}
@@ -450,7 +450,9 @@ dialog.dialog-wide{max-width:min(820px,calc(100vw - 32px));max-height:calc(100vh
 .ncm-option:hover{background:#f5f9ff}
 .ncm-option.is-current{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--blue)}
 .item-ncm-search{width:100%;margin-top:14px}
-.ncm-option-code{display:block;font-size:10.5px;font-weight:800;letter-spacing:.02em;color:var(--ink)}
+.ncm-option-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ncm-option-code{display:inline;font-size:10.5px;font-weight:800;letter-spacing:.02em;color:var(--ink);white-space:nowrap}
+.ncm-option-title{font-size:10px;font-weight:800;line-height:1.3;color:var(--ink)}
 .ncm-option-desc{display:block;margin-top:1px;font-size:9.5px;color:var(--muted)}
 .ncm-option-context{display:block;margin-top:1px;font-size:8.5px;line-height:1.35;color:#7a8aa3}
 .ncm-option-rates{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}

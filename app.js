@@ -2339,8 +2339,10 @@
       html += list.map(function (n) {
         var p = ncmDisplayParts(n);
         return '<button type="button" class="ncm-option' + (n.codigo === item.ncm ? ' is-current' : '') + '" data-code="' + esc(n.codigo) + '">' +
-          '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
-          '<span class="ncm-option-desc">' + esc(p.main) + '</span>' +
+          '<span class="ncm-option-head">' +
+            '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
+            '<span class="ncm-option-title">' + esc(p.main) + '</span>' +
+          '</span>' +
           (p.sub ? '<span class="ncm-option-context">' + esc(p.sub) + '</span>' : '') +
           '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
         '</button>';
