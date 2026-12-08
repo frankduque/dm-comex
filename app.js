@@ -407,12 +407,14 @@
   }
 
   function ncmDisplayParts(n) {
+    var full = String((n && n.descricao_completa) || '').trim();
     var short = String((n && n.descricao) || '').trim();
-    var ctx = ncmContext(n);
-    if (ncmIsGeneric(short) && ctx) {
-      return { main: ctx, sub: short || 'Outros' };
+    if (full) {
+      var parts = full.split(' > ').map(function (x) { return x.trim(); }).filter(Boolean);
+      if (parts.length > 1) return { main: parts[0], sub: parts.slice(1).join(' > ') };
+      if (parts.length === 1) return { main: parts[0], sub: short && short !== parts[0] ? short : '' };
     }
-    return { main: short || ctx || '—', sub: ctx };
+    return { main: short || '—', sub: '' };
   }
 
   function ncmDisplayDescription(n) {
@@ -2420,7 +2422,7 @@
     d.addEventListener('close', function () { dialogEl.innerHTML = ''; });
     paint('');
     d.showModal();
-    input.focus();
+    try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
   }
 
   function openItemTaxDialog(index) {
