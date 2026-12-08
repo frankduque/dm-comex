@@ -440,6 +440,17 @@
     return { title: title, desc: desc };
   }
 
+  function ncmMatchSnippet(n, q) {
+    var text = String((n && n.descricao_completa) || '');
+    var needle = String(q || '').trim();
+    if (!text || !needle) return '';
+    var i = text.toLowerCase().indexOf(needle.toLowerCase());
+    if (i < 0) return '';
+    var start = Math.max(0, i - 32);
+    var end = Math.min(text.length, i + needle.length + 48);
+    return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+  }
+
   function normalizeNcm(raw) {
     raw = raw || {};
     return {
@@ -489,11 +500,14 @@
 
   async function searchNcmsCloud(query, limit) {
     var q = String(query || '').trim();
-    var req = sb.from('ncms').select('*').order('codigo', { ascending: true }).limit(limit || 40);
-    if (q) req = req.ilike('busca', '%' + q.toLowerCase() + '%');
-    var res = await req;
+    if (!q) return [];
+    var res = await sb.rpc('search_ncms', { q: q, lim: limit || 30 });
     if (res.error) throw res.error;
-    return (res.data || []).map(normalizeNcm);
+    return (res.data || []).map(function (row) {
+      var n = normalizeNcm(row);
+      n.rank = row.rank;
+      return n;
+    });
   }
 
   async function getNcmsByCodes(codes) {
@@ -2517,6 +2531,7 @@
     var lastResults = [];
     var previewCode = item.ncm || '';
     var previewNcm = null;
+    var currentNeedle = '';
 
     function findNcm(code) {
       if (!code) return null;
@@ -2538,30 +2553,42 @@
       }
       var parts = ncmRowDisplay(n);
       var rates = Calc.ratesFor(n, state.neg.payload.params, null);
+      var match = (n.rank && n.rank < 80) ? ncmMatchSnippet(n, currentNeedle) : '';
       previewBox.innerHTML =
         '<div class="ncm-preview-code">' + esc(n.codigo) + '</div>' +
         '<div class="ncm-preview-title">' + esc(parts.title) + '</div>' +
         (parts.desc ? '<div class="ncm-preview-context">' + esc(parts.desc) + '</div>' : '') +
+        (match ? '<div class="ncm-preview-match">Corresponde pelo contexto: ' + esc(match) + '</div>' : '') +
         '<div class="ncm-preview-taxes">' + ncmRatePillsStatic(rates) + '</div>' +
         '<div class="ncm-preview-actions"><button type="button" class="btn-primary btn-sm" data-apply-ncm>Aplicar ao item</button></div>';
     }
 
+    function optionHtml(n, related) {
+      var d = ncmRowDisplay(n);
+      var match = related ? ncmMatchSnippet(n, currentNeedle) : '';
+      return '<button type="button" class="ncm-option' + (n.codigo === previewCode ? ' is-preview' : '') + (related ? ' ncm-option--related' : '') + '" data-code="' + esc(n.codigo) + '">' +
+        '<span class="ncm-option-head">' +
+          '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
+          '<span class="ncm-option-title">' + esc(d.title) + '</span>' +
+        '</span>' +
+        (d.desc ? '<span class="ncm-option-context">' + esc(d.desc) + '</span>' : '') +
+        (match ? '<span class="ncm-option-match">contexto: ' + esc(match) + '</span>' : '') +
+        '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
+      '</button>';
+    }
+
     function renderList(list, needle) {
+      var direct = list.filter(function (n) { return !n.rank || n.rank >= 80; });
+      var related = list.filter(function (n) { return n.rank && n.rank < 80; });
       var html = '<button type="button" class="ncm-option ncm-option--none' + (previewCode === '' ? ' is-preview' : '') + '" data-code="">' +
         '<span class="ncm-option-code">Sem NCM</span>' +
         '<span class="ncm-option-desc">Item sem vínculo tributário</span>' +
       '</button>';
-      html += list.map(function (n) {
-        var d = ncmRowDisplay(n);
-        return '<button type="button" class="ncm-option' + (n.codigo === previewCode ? ' is-preview' : '') + '" data-code="' + esc(n.codigo) + '">' +
-          '<span class="ncm-option-head">' +
-            '<span class="ncm-option-code">' + esc(n.codigo) + '</span>' +
-            '<span class="ncm-option-title">' + esc(d.title) + '</span>' +
-          '</span>' +
-          (d.desc ? '<span class="ncm-option-context">' + esc(d.desc) + '</span>' : '') +
-          '<span class="ncm-option-rates">' + ncmRateChips(n) + '</span>' +
-        '</button>';
-      }).join('');
+      html += direct.map(function (n) { return optionHtml(n, false); }).join('');
+      if (related.length) {
+        html += '<div class="ncm-group-label">Também correspondem pelo contexto</div>';
+        html += related.map(function (n) { return optionHtml(n, true); }).join('');
+      }
       if (!list.length) {
         html += '<div class="ncm-empty">' + (needle ? 'Nenhum NCM encontrado.' : 'Digite para buscar no catálogo.') + '</div>';
       }
@@ -2572,6 +2599,7 @@
     async function paint(q) {
       var my = ++seq;
       var needle = String(q || '').trim();
+      currentNeedle = needle;
       var list;
       if (CLOUD && needle) {
         box.innerHTML = '<div class="ncm-empty">Buscando…</div>';

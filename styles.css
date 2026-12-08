@@ -450,6 +450,16 @@ dialog.dialog-wide{max-width:min(820px,calc(100vw - 32px));max-height:calc(100vh
 .ncm-option:hover{background:#f5f9ff}
 .ncm-option.is-current{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--blue)}
 .ncm-option.is-preview{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--blue)}
+.ncm-group-label{
+  padding:10px 10px 4px;background:#fff;font-size:8px;font-weight:800;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+}
+.ncm-option--related{background:#fcfdff}
+.ncm-option-match{display:block;margin-top:2px;font-size:8.5px;line-height:1.35;color:#7a8aa3;font-style:italic}
+.ncm-preview-match{
+  margin-top:8px;padding:6px 8px;border-radius:8px;background:var(--amber-soft);
+  font-size:9px;line-height:1.4;color:var(--amber-ink);
+}
 .ncm-picker-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(260px,.9fr);gap:14px;margin-top:14px}
 .ncm-picker-list{min-width:0}
 .ncm-picker-list .item-ncm-search{margin-top:0}
