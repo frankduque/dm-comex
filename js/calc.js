@@ -249,6 +249,15 @@
     var saleTotal = sum(sale);
     var profitTotal = sum(profit);
 
+    /* ---- cenário potencial com créditos ----
+       Só informativo: mostra o custo e o preço se o importador aproveitar
+       os créditos de IPI, PIS, COFINS e ICMS. Não altera o custo oficial. */
+    var creditDetail = { ipi: ipi, pis: pis, cofins: cof, icms: icms };
+    var costNet = I.map(function (i) { return Math.max(cost[i] - cred[i], 0); });
+    var unitCostNet = perUnit(costNet);
+    var saleNet = I.map(function (i) { return hasMargin ? costNet[i] / marginDivisor : costNet[i]; });
+    var unitSaleNet = perUnit(saleNet);
+
     /* ---- linhas do resultado ---- */
     function row(label, values, opts) {
       opts = opts || {};
@@ -319,6 +328,11 @@
       cof: cof,
       icms: icms,
       cred: cred,
+      creditDetail: creditDetail,
+      costNet: costNet,
+      unitCostNet: unitCostNet,
+      saleNet: saleNet,
+      unitSaleNet: unitSaleNet,
       costBase: costBase,
       cost: cost,
       dmTotal: dmT,
@@ -363,7 +377,9 @@
           pis: sum(pis),
           cofins: sum(cof),
           icms: sum(icms)
-        }
+        },
+        custoComCreditos: sum(costNet),
+        vendaComCreditos: sum(saleNet)
       }
     };
   }

@@ -1337,6 +1337,50 @@ td.qty{text-align:center;color:var(--muted);font-weight:700}
   margin-top:12px;padding:12px 14px;font-size:11.5px;line-height:1.55;
   color:var(--muted);font-weight:600;
 }
+
+/* cenário potencial com créditos */
+.credit-scenario{
+  margin-top:14px;border:1px solid var(--line);border-radius:16px;
+  background:#fff;overflow:hidden;
+}
+.credit-scenario-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:14px 16px;border-bottom:1px solid var(--line);
+  background:linear-gradient(135deg,#f4f9ff,#eef5ff);
+}
+.credit-scenario-copy{flex:1 1 340px;min-width:0}
+.credit-scenario-head h3{margin:0;font-size:13px;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
+.credit-scenario-head h3 span{
+  display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;vertical-align:middle;
+  background:#e6f0fe;color:var(--blue);font-size:8px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+}
+.credit-scenario-head p{margin:4px 0 0;max-width:66ch;font-size:11px;line-height:1.5;color:var(--muted)}
+.credit-scenario-breakdown{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0}
+.credit-scenario-breakdown span{font-size:10.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.credit-scenario-breakdown b{margin-right:3px;font-weight:800;letter-spacing:.02em;color:var(--ink)}
+.credit-scenario-figures{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;flex:none}
+.credit-figure{
+  display:flex;flex-direction:column;gap:2px;min-width:120px;
+  padding:8px 12px;border:1px solid #dbe8f8;border-radius:11px;background:#fff;
+}
+.credit-figure span{font-size:8px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.credit-figure strong{font-size:15.5px;font-weight:800;letter-spacing:-.02em;line-height:1.15;color:var(--navy);font-variant-numeric:tabular-nums}
+.credit-figure em{font-size:9px;font-style:normal;font-weight:600;color:var(--muted)}
+.credit-figure--credit strong{color:var(--green)}
+.credit-figure--net{background:var(--navy);border-color:var(--navy)}
+.credit-figure--net span,.credit-figure--net em{color:rgba(255,255,255,.66)}
+.credit-figure--net strong{color:#fff}
+.credit-scenario .table-wrap{border:0;border-radius:0}
+table.min-credit{min-width:680px}
+.credit-prod-cell{text-align:left;white-space:normal;max-width:250px}
+.credit-prod strong{display:block;font-size:11.5px;font-weight:800;color:var(--ink)}
+.credit-prod span{display:block;margin-top:1px;font-size:10.5px;font-weight:600;line-height:1.35;color:var(--muted)}
+.credit-prod em{display:block;margin-top:2px;font-size:8.5px;font-style:normal;font-weight:700;letter-spacing:.02em;color:#5f7189}
+.credit-brl{color:var(--green)}
+
+/* cabeçalho fixo nas tabelas longas do detalhamento */
+.table-wrap--sticky{max-height:clamp(380px,72vh,840px);overflow:auto;overscroll-behavior:contain}
+.table-wrap--sticky thead th{z-index:2;box-shadow:inset 0 -1px 0 var(--line)}
 .proposal-hint{
   margin:14px 0 0;padding:12px 14px;border-radius:12px;
   background:var(--amber-soft);color:var(--amber-ink);

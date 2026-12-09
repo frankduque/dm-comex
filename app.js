@@ -3208,9 +3208,23 @@
       '<div class="section-head">' +
         '<div><h2>Custo de aquisição por produto</h2><p>Custo total em reais e em dólar, linha por linha (R$ em cima, US$ embaixo), com tributos de importação e comissão.</p></div>' +
       '</div>' +
-      '<div class="table-wrap"><table class="min-res" id="tres"></table></div>' +
+      '<div class="table-wrap table-wrap--sticky"><table class="min-res" id="tres"></table></div>' +
       '<p class="note" id="dm-note"></p>' +
-      '<div class="credit-note" id="credits-note" hidden></div>' +
+      '<div class="credit-scenario" id="credit-scenario" hidden>' +
+        '<div class="credit-scenario-head">' +
+          '<div class="credit-scenario-copy">' +
+            '<h3>Créditos tributários potenciais <span>informativo</span></h3>' +
+            '<p class="credit-scenario-breakdown" id="credit-breakdown"></p>' +
+            '<p>Não abatidos do custo de aquisição. O aproveitamento depende do regime e da apuração do importador. A tabela abaixo mostra como ficaria o custo de cada produto se os créditos fossem usados.</p>' +
+          '</div>' +
+          '<div class="credit-scenario-figures">' +
+            '<div class="credit-figure"><span>Custo total</span><strong id="credit-total-custo">—</strong><em>hoje, sem créditos</em></div>' +
+            '<div class="credit-figure credit-figure--credit"><span>Total de créditos</span><strong id="credit-scenario-total">—</strong><em>potencial</em></div>' +
+            '<div class="credit-figure credit-figure--net"><span>Total geral</span><strong id="credit-total-geral">—</strong><em>após créditos</em></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="table-wrap table-wrap--sticky"><table class="min-credit" id="tcredit"></table></div>' +
+      '</div>' +
     '</section>';
   }
 
@@ -3497,6 +3511,57 @@
     }
 
     return head + '<tbody>' + body + '</tbody>';
+  }
+
+  /* Cenário informativo: custo/preço unitário se os créditos fossem usados. */
+  function creditTable(r) {
+    var hasMargin = r.summary.hasMargin;
+    var c = r.c > 0 ? r.c : 0;
+    var toUsd = function (brl) { return c ? brl / c : 0; };
+    var money = function (brl) {
+      return '<td class="num"><span class="res-money">' +
+        '<span class="res-brl">' + Calc.brl(brl) + '</span>' +
+        '<span class="res-usd">' + Calc.usd(toUsd(brl)) + '</span>' +
+      '</span></td>';
+    };
+
+    var head = '<thead><tr>' +
+      '<th class="credit-prod-head">Produto</th>' +
+      '<th>Custo unit.</th>' +
+      '<th>Crédito unit.</th>' +
+      '<th>Custo unit. após créditos</th>' +
+      (hasMargin ? '<th>Venda unit. potencial</th>' : '') +
+    '</tr></thead>';
+
+    var rows = r.items.map(function (it, i) {
+      var qty = r.q[i];
+      var credUnit = qty ? r.cred[i] / qty : 0;
+      var reducao = r.unit.cost[i] > 0 ? (credUnit / r.unit.cost[i]) * 100 : 0;
+      var tip = 'IPI ' + Calc.brl(r.creditDetail.ipi[i] / (qty || 1)) +
+        ' · PIS ' + Calc.brl(r.creditDetail.pis[i] / (qty || 1)) +
+        ' · COFINS ' + Calc.brl(r.creditDetail.cofins[i] / (qty || 1)) +
+        ' · ICMS ' + Calc.brl(r.creditDetail.icms[i] / (qty || 1));
+      return '<tr>' +
+        '<td class="credit-prod-cell"><div class="credit-prod">' +
+          '<strong>' + esc(it.cod || 'Item ' + (i + 1)) + '</strong>' +
+          '<span>' + esc(it.nome || 'Sem descrição') + '</span>' +
+          '<em>NCM ' + esc(it.ncm || '—') + ' · ' + Calc.int(qty) + ' un</em>' +
+        '</div></td>' +
+        money(r.unit.cost[i]) +
+        '<td class="num" title="' + esc(tip) + '"><span class="res-money">' +
+          '<span class="res-brl credit-brl">−' + Calc.brl(credUnit) + '</span>' +
+          '<span class="res-usd">−' + Calc.dec(reducao, 1) + '% do custo</span>' +
+        '</span></td>' +
+        money(r.unitCostNet[i]) +
+        (hasMargin ? money(r.unitSaleNet[i]) : '') +
+      '</tr>';
+    }).join('');
+
+    if (!r.items.length) {
+      return head + '<tbody><tr class="res-empty"><td colspan="' + (hasMargin ? 5 : 4) + '">Adicione itens para simular os créditos.</td></tr></tbody>';
+    }
+
+    return head + '<tbody>' + rows + '</tbody>';
   }
 
   function proposalTable(r) {
@@ -4094,24 +4159,34 @@
     var propCom = byId('prop-comissao');
     if (propCom) propCom.textContent = s.includesDM ? Calc.brl(s.comissao) : 'Não incluída';
 
-    var creditsNote = byId('credits-note');
-    if (creditsNote) {
+    var creditScenario = byId('credit-scenario');
+    if (creditScenario) {
       if (s.creditos > 0) {
-        creditsNote.hidden = false;
-        creditsNote.innerHTML =
-          '<div class="credit-note-head"><strong>Créditos tributários potenciais (informativo)</strong>' +
-          '<span>' + Calc.brl(s.creditos) + '</span></div>' +
-          '<p>IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
-          ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '</p>' +
-          '<p>Não abatidos do custo de aquisição. O aproveitamento depende do regime e da apuração do importador.</p>';
+        creditScenario.hidden = false;
+        var creditBreakdown = byId('credit-breakdown');
+        if (creditBreakdown) {
+          creditBreakdown.innerHTML =
+            '<span><b>IPI</b> ' + Calc.brl(s.creditosDetalhe.ipi) + '</span>' +
+            '<span><b>PIS</b> ' + Calc.brl(s.creditosDetalhe.pis) + '</span>' +
+            '<span><b>COFINS</b> ' + Calc.brl(s.creditosDetalhe.cofins) + '</span>' +
+            '<span><b>ICMS</b> ' + Calc.brl(s.creditosDetalhe.icms) + '</span>';
+        }
+        var creditScenarioTotal = byId('credit-scenario-total');
+        if (creditScenarioTotal) creditScenarioTotal.textContent = Calc.brl(s.creditos);
+        var creditTotalCusto = byId('credit-total-custo');
+        if (creditTotalCusto) creditTotalCusto.textContent = Calc.brl(s.custoTotal);
+        var creditTotalGeral = byId('credit-total-geral');
+        if (creditTotalGeral) creditTotalGeral.textContent = Calc.brl(s.custoComCreditos);
+        var tcredit = byId('tcredit');
+        if (tcredit) tcredit.innerHTML = creditTable(r);
       } else {
-        creditsNote.hidden = true;
-        creditsNote.innerHTML = '';
+        creditScenario.hidden = true;
+        var tcreditOff = byId('tcredit');
+        if (tcreditOff) tcreditOff.innerHTML = '';
       }
     }
 
-    var propCredits = byId('prop-credits');
-    if (propCredits) {
+    var propCredits = byId('prop-credits');    if (propCredits) {
       if (s.creditos > 0) {
         propCredits.hidden = false;
         propCredits.textContent = 'Créditos tributários potenciais (informativo): ' + Calc.brl(s.creditos) +
