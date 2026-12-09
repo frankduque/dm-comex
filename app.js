@@ -1415,7 +1415,7 @@
         '<div class="wrap hero-inner">' +
           '<div>' +
             '<h1>Catálogo de NCMs</h1>' +
-            '<p class="lede">O catálogo traz II e IPI de cada NCM. PIS, COFINS e ICMS seguem o padrão da negociação; o NCM ou o item podem sobrescrever.</p>' +
+            '<p class="lede">O catálogo traz II e IPI de cada NCM. PIS, COFINS e ICMS seguem as regras da negociação; no ICMS, o padrão da negociação tem prioridade sobre o NCM.</p>' +
           '</div>' +
           '<div class="hero-actions">' +
             '<button type="button" class="btn-primary" data-act="new-ncm">' + ICON.plus + ' Novo NCM</button>' +
@@ -1432,7 +1432,7 @@
             total + (total === 1 ? ' NCM' : ' NCMs') + '</span></div>' +
           '<input class="ncm-search" id="ncm-query" type="search" placeholder="Buscar NCM ou descrição" value="' + esc(state.ncmQuery || '') + '">' +
         '</div>' +
-        '<p class="ncm-intro">Busque por código ou descrição. “Padrão” significa que o tributo vem dos parâmetros da negociação. O catálogo tem os 10.515 NCMs de 8 dígitos.</p>' +
+        '<p class="ncm-intro">Busque por código ou descrição. "Padrão" significa que o tributo vem dos parâmetros da negociação. No ICMS, o padrão da negociação prevalece sobre o valor do NCM. O catálogo tem os 10.515 NCMs de 8 dígitos.</p>' +
         '<div class="card ncm-registry-card">' +
           '<div class="table-wrap"><table class="ncm-registry">' +
             '<thead><tr><th>NCM</th><th>Descrição</th><th>II</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>ICMS</th><th></th></tr></thead>' +
@@ -1546,7 +1546,7 @@
             '<label>COFINS (%)<input name="cofins" type="number" min="0" step="0.01" placeholder="padrão" value="' + (ncm && ncm.cofins != null ? ncm.cofins : '') + '"></label>' +
             '<label>ICMS (%)<input name="icms" type="number" min="0" step="0.01" placeholder="padrão" value="' + (ncm && ncm.icms != null ? ncm.icms : '') + '"></label>' +
           '</div>' +
-          '<p class="dialog-note">Deixe PIS, COFINS ou ICMS em branco para usar o padrão dos parâmetros da negociação. O ICMS é calculado por dentro e incluído no custo.</p>' +
+          '<p class="dialog-note">Deixe PIS, COFINS ou ICMS em branco para usar o padrão dos parâmetros da negociação. No ICMS, o padrão da negociação tem prioridade; o valor do NCM só é usado quando o padrão fica em branco.</p>' +
           '<div class="dialog-actions">' +
             '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
             '<button type="submit" class="btn-primary">' + (editing ? 'Salvar NCM' : 'Criar NCM') + '</button>' +
@@ -2260,18 +2260,18 @@
         '<div class="params-grid">' +
           paramField('icmsInter', 'ICMS interestadual', '%', p.icmsInter) +
         '</div>' +
-        '<p class="note">É o ICMS da venda interestadual, não o ICMS de importação. O ICMS de importação vem do NCM ou do padrão abaixo.</p>' +
+        '<p class="note">É o ICMS da venda interestadual, não o de importação. O ICMS de importação segue o padrão abaixo; o NCM só entra se o padrão ficar em branco.</p>' +
       '</div>' +
 
       '<div class="param-group">' +
         '<h3 class="param-group-title">Tributos padrão</h3>' +
-        '<p class="param-group-sub">Usados quando o NCM não define PIS, COFINS ou ICMS. O item pode personalizar.</p>' +
+        '<p class="param-group-sub">PIS e COFINS valem quando o NCM não define; o ICMS de importação segue este padrão. O item pode personalizar.</p>' +
         '<div class="params-grid">' +
           paramField('pis', 'PIS-Importação', '%', p.pis) +
           paramField('cofins', 'COFINS-Importação', '%', p.cofins) +
           paramField('icms', 'ICMS de importação', '%', p.icms) +
         '</div>' +
-        '<p class="note">Precedência: item personalizado → NCM → padrão da negociação. O ICMS é calculado por dentro.</p>' +
+        '<p class="note">Precedência: item personalizado primeiro. Depois, PIS/COFINS usam o NCM e, na falta dele, o padrão; o ICMS usa o padrão e, na falta dele, o NCM. O ICMS é calculado por dentro.</p>' +
       '</div>' +
     '</section>';
   }
@@ -2398,8 +2398,17 @@
 
   function itemTaxSource(it, ncm, key) {
     if (it.tributos && it.tributos[key] != null) return 'personalizado';
+    if (key === 'icms') return 'param';
     if (ncm && ncm[key] != null && ncm[key] !== '') return 'ncm';
     return 'param';
+  }
+
+  function taxSourceLabel(key, value, base, ncm, params) {
+    if (Math.abs(value - base) > 1e-9) return 'personalizado';
+    if (key === 'icms') {
+      return params && params.icms != null && params.icms !== '' ? 'parâmetro' : 'NCM';
+    }
+    return ncm && ncm[key] != null ? 'NCM' : 'parâmetro';
   }
 
   function itemTaxPanel(it, i) {
@@ -2704,7 +2713,7 @@
       : 'Sem NCM · padrão da negociação';
     var rows = keys.map(function (k) {
       var key = k[0];
-      var src = Math.abs(eff[key] - base[key]) > 1e-9 ? 'personalizado' : (current && current[key] != null ? 'NCM' : 'parâmetro');
+      var src = taxSourceLabel(key, eff[key], base[key], current, p);
       return '<div class="tax-modal-row tax-row--' + key + '" data-tax-row="' + key + '">' +
         '<span class="tax-row-label"><i></i>' + k[1] + '</span>' +
         '<label class="tax-input-wrap"><input name="' + key + '" type="number" min="0" step="0.01" inputmode="decimal" value="' + eff[key] + '"><span>%</span></label>' +
@@ -2726,7 +2735,7 @@
             '<span class="tax-modal-load" id="tax-modal-load">Carga nominal ' + Calc.dec(total, 2) + '%</span>' +
           '</div>' +
           '<div class="tax-modal-grid">' + rows + '</div>' +
-          '<p class="dialog-note">Igual ao padrão, o tributo herda do NCM/parâmetro. Use ↺ para voltar ao padrão.</p>' +
+          '<p class="dialog-note">Igual ao padrão, PIS/COFINS herdam do NCM e o ICMS segue o padrão da negociação. Use ↺ para voltar ao padrão.</p>' +
           '<div class="dialog-actions">' +
             '<button type="button" class="btn-ghost" data-reset-all>Restaurar padrão</button>' +
             '<button type="button" class="btn-ghost" data-cancel>Cancelar</button>' +
@@ -2740,8 +2749,7 @@
     var load = d.querySelector('#tax-modal-load');
 
     function sourceFor(key, value) {
-      if (Math.abs(value - base[key]) > 1e-9) return 'personalizado';
-      return current && current[key] != null ? 'NCM' : 'parâmetro';
+      return taxSourceLabel(key, value, base[key], current, p);
     }
 
     function updateMeta() {
@@ -3102,7 +3110,7 @@
       '<div class="section-head">' +
         '<div>' +
           '<div class="section-title-row"><h2>Produtos da proforma</h2><span class="count-badge" id="items-count">' + n.payload.itens.length + '</span></div>' +
-          '<p>O NCM define II e IPI. PIS, COFINS e ICMS vêm do padrão da negociação ou da personalização do item.</p>' +
+          '<p>O NCM define II e IPI. PIS e COFINS vêm do NCM quando definido; o ICMS segue o padrão da negociação; o item pode personalizar.</p>' +
         '</div>' +
       '</div>' +
       warning +
@@ -3721,7 +3729,7 @@
     return '<div class="print-meta">' +
       '<span><strong>Câmbio</strong> ' + Calc.dec(p.cambio, 2) + '</span>' +
       '<span><strong>Contêineres</strong> ' + Calc.int(s.containers) + ' × ' + Calc.dec(s.cbmPorContainer, 1) + ' m³</span>' +
-      '<span><strong>Tributos</strong> II/IPI por NCM; PIS/COFINS/ICMS por parâmetro/item</span>' +
+      '<span><strong>Tributos</strong> II/IPI por NCM; PIS/COFINS por NCM/parâmetro; ICMS pelo parâmetro</span>' +
       '<span><strong>Comissão</strong> ' + Calc.dec(p.dmpct, 2) + '% (mín. ' + Calc.brl(p.dmmin) + ')</span>' +
       (Calc.num(p.margem) > 0 ? '<span><strong>Margem de repasse</strong> ' + Calc.dec(p.margem, 2) + '%</span>' : '') +
       (Calc.num(p.freteCompart) === 1 ? '<span><strong>Frete</strong> proporcional à cubagem</span>' : '') +
@@ -3916,28 +3924,6 @@
     return null;
   }
 
-  function printSinteseCredits(r) {
-    var s = r.summary;
-    if (!(s.creditos > 0)) return '';
-    return '<div class="pc-credits">' +
-      '<div class="pc-credits-top">' +
-        '<div class="pc-credits-title"><strong>Créditos tributários potenciais</strong><span>informativo</span></div>' +
-        '<div class="pc-credits-values">' +
-          '<div><span>Custo total</span><strong>' + Calc.brl(s.custoTotal) + '</strong></div>' +
-          '<div><span>Créditos</span><strong class="pc-credits-green">' + Calc.brl(s.creditos) + '</strong></div>' +
-          '<div><span>Total após créditos</span><strong>' + Calc.brl(s.custoComCreditos) + '</strong></div>' +
-        '</div>' +
-      '</div>' +
-      '<p class="pc-credits-line">' +
-        '<b>IPI</b> ' + Calc.brl(s.creditosDetalhe.ipi) + ' · ' +
-        '<b>PIS</b> ' + Calc.brl(s.creditosDetalhe.pis) + ' · ' +
-        '<b>COFINS</b> ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ' +
-        '<b>ICMS</b> ' + Calc.brl(s.creditosDetalhe.icms) +
-        ' — não abatidos do custo de aquisição; sujeitos ao regime e à apuração do importador.' +
-      '</p>' +
-    '</div>';
-  }
-
   function printSintese(n, r) {
     var s = r.summary;
     var client = clientForNeg(n);
@@ -3999,7 +3985,7 @@
         '<div><span class="pc-highlight-label">Valor total da proposta</span><strong class="pc-highlight-value">' + Calc.brl(totalValue) + '</strong></div>' +
         '<div class="pc-highlight-right"><strong>' + Calc.int(r.totalQty) + ' unidades · ' + Calc.int(r.items.length) + (r.items.length === 1 ? ' item' : ' itens') + '</strong><p>' + esc(containerPhrase) + '</p></div>' +
       '</div>' +
-      printSinteseCredits(r) +
+      printCreditTable(r) +
       '<div class="pc-footer"><span>DM Comex · Proposta emitida em ' + fmtDate(n.data) + ' · Valores sujeitos a alteração.</span><span>Página 1</span></div>' +
       '<div class="pc-colors"><i></i><i></i><i></i></div>' +
     '</div>';

@@ -112,7 +112,9 @@
       ipi: pickRate(ov.ipi, n.ipi, p.ipi),
       pis: pickRate(ov.pis, n.pis, p.pis),
       cofins: pickRate(ov.cofins, n.cofins, p.cofins),
-      icms: pickRate(ov.icms, n.icms, p.icms),
+      /* ICMS: o padrão da negociação manda; o NCM só é usado se o padrão
+         estiver em branco. A personalização do item continua valendo. */
+      icms: pickRate(ov.icms, p.icms, n.icms),
       source: hasOverride ? 'item' : (ncm ? 'ncm' : 'legacy')
     };
   }
