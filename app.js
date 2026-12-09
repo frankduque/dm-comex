@@ -3543,7 +3543,7 @@
         ' · ICMS ' + Calc.brl(r.creditDetail.icms[i] / (qty || 1));
       return '<tr>' +
         '<td class="credit-prod-cell"><div class="credit-prod">' +
-          '<strong>' + esc(it.cod || 'Item ' + (i + 1)) + '</strong>' +
+          '<strong>' + esc(it.cod || 'Item ' + (i + 1)) + '</strong> ' +
           '<span>' + esc(it.nome || 'Sem descrição') + '</span>' +
           '<em>NCM ' + esc(it.ncm || '—') + ' · ' + Calc.int(qty) + ' un</em>' +
         '</div></td>' +
@@ -3665,12 +3665,50 @@
       '</p>';
   }
 
-  function printCredits(s) {
+  /* Bloco de créditos: totais uma vez, quebra por tributo e aviso. */
+  function printCreditSummary(r) {
+    var s = r.summary;
     if (!(s.creditos > 0)) return '';
-    return '<p class="print-fine"><strong>Créditos tributários potenciais (informativo):</strong> ' + Calc.brl(s.creditos) +
-      ' (IPI ' + Calc.brl(s.creditosDetalhe.ipi) + ' · PIS ' + Calc.brl(s.creditosDetalhe.pis) +
-      ' · COFINS ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ICMS ' + Calc.brl(s.creditosDetalhe.icms) + '). ' +
-      'Não abatidos do custo de aquisição; o aproveitamento depende do regime e da apuração do importador.</p>';
+    return '<h2>Créditos tributários potenciais (informativo)</h2>' +
+      '<div class="print-breakdown print-credit-kpis">' +
+        '<div><span>Custo total</span><strong>' + Calc.brl(s.custoTotal) + '</strong></div>' +
+        '<div><span>Total de créditos</span><strong class="print-credit-val">' + Calc.brl(s.creditos) + '</strong></div>' +
+        '<div><span>Total geral após créditos</span><strong>' + Calc.brl(s.custoComCreditos) + '</strong></div>' +
+      '</div>' +
+      '<p class="print-credit-taxes">' +
+        '<span><b>IPI</b> ' + Calc.brl(s.creditosDetalhe.ipi) + '</span>' +
+        '<span><b>PIS</b> ' + Calc.brl(s.creditosDetalhe.pis) + '</span>' +
+        '<span><b>COFINS</b> ' + Calc.brl(s.creditosDetalhe.cofins) + '</span>' +
+        '<span><b>ICMS</b> ' + Calc.brl(s.creditosDetalhe.icms) + '</span>' +
+      '</p>';
+  }
+
+  function printCreditNote() {
+    return '<p class="print-fine">Não abatidos do custo de aquisição. O aproveitamento depende do regime e da apuração do importador.</p>';
+  }
+
+  /* Versão impressa do cenário de créditos: resumo + tabela por produto. */
+  function printCreditTable(r) {
+    if (!(r.summary.creditos > 0)) return '';
+    var hasMargin = r.summary.hasMargin;
+    var head = '<thead><tr><th>Produto</th><th>Custo unit.</th><th>Crédito unit.</th><th>Custo unit. após créditos</th>' +
+      (hasMargin ? '<th>Venda unit. potencial</th>' : '') + '</tr></thead>';
+    var rows = r.items.map(function (it, i) {
+      var qty = r.q[i];
+      var credUnit = qty ? r.cred[i] / qty : 0;
+      return '<tr>' +
+        '<td class="print-credit-prod"><strong>' + esc(it.cod || '—') + '</strong> ' + esc(it.nome || 'Sem descrição') +
+          '<span class="print-ncm">NCM ' + esc(it.ncm || '—') + ' · ' + Calc.int(qty) + ' un</span></td>' +
+        '<td>' + Calc.brl(r.unit.cost[i]) + '</td>' +
+        '<td class="print-credit-val">−' + Calc.brl(credUnit) + '</td>' +
+        '<td>' + Calc.brl(r.unitCostNet[i]) + '</td>' +
+        (hasMargin ? '<td>' + Calc.brl(r.unitSaleNet[i]) + '</td>' : '') +
+      '</tr>';
+    }).join('');
+
+    return printCreditSummary(r) +
+      '<table class="print-prod print-credit">' + head + '<tbody>' + rows + '</tbody></table>' +
+      printCreditNote();
   }
 
   function printFine() {
@@ -3791,7 +3829,7 @@
       '<tbody>' + prodRows + prodTotal + '</tbody></table>' +
       '<h2>Memória de cálculo</h2>' +
       '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
-      printCredits(s) + printFine() + printFooter(n);
+      printCreditTable(r) + printFine() + printFooter(n);
   }
 
   function printResumido(n, r) {
@@ -3844,7 +3882,7 @@
       '<tbody>' + rows + totalRow + '</tbody></table>' +
       '<h2>Resumo por seções</h2>' +
       '<table class="print-mem"><thead><tr><th>Descrição</th><th>R$</th><th>US$</th></tr></thead><tbody>' + mem + '</tbody></table>' +
-      printCredits(s) + printFine() + printFooter(n);
+      printCreditTable(r) + printFine() + printFooter(n);
   }
 
   function splitItemName(name) {
@@ -3876,6 +3914,28 @@
       for (i = 0; i < list.length; i++) if (list[i].nome === n.cliente) return list[i];
     }
     return null;
+  }
+
+  function printSinteseCredits(r) {
+    var s = r.summary;
+    if (!(s.creditos > 0)) return '';
+    return '<div class="pc-credits">' +
+      '<div class="pc-credits-top">' +
+        '<div class="pc-credits-title"><strong>Créditos tributários potenciais</strong><span>informativo</span></div>' +
+        '<div class="pc-credits-values">' +
+          '<div><span>Custo total</span><strong>' + Calc.brl(s.custoTotal) + '</strong></div>' +
+          '<div><span>Créditos</span><strong class="pc-credits-green">' + Calc.brl(s.creditos) + '</strong></div>' +
+          '<div><span>Total após créditos</span><strong>' + Calc.brl(s.custoComCreditos) + '</strong></div>' +
+        '</div>' +
+      '</div>' +
+      '<p class="pc-credits-line">' +
+        '<b>IPI</b> ' + Calc.brl(s.creditosDetalhe.ipi) + ' · ' +
+        '<b>PIS</b> ' + Calc.brl(s.creditosDetalhe.pis) + ' · ' +
+        '<b>COFINS</b> ' + Calc.brl(s.creditosDetalhe.cofins) + ' · ' +
+        '<b>ICMS</b> ' + Calc.brl(s.creditosDetalhe.icms) +
+        ' — não abatidos do custo de aquisição; sujeitos ao regime e à apuração do importador.' +
+      '</p>' +
+    '</div>';
   }
 
   function printSintese(n, r) {
@@ -3922,9 +3982,7 @@
         '<div class="pc-brand"><span class="pc-dots"><i></i><i></i><i></i></span><strong>D M C O M E X</strong></div>' +
         '<span class="pc-doc">Proposta comercial</span>' +
       '</div>' +
-      '<p class="pc-eyebrow">Importação · Proposta comercial</p>' +
-      '<h1 class="pc-title">Proposta comercial</h1>' +
-      '<p class="pc-subtitle">' + esc(subtitulo) + '</p>' +
+      '<h1 class="pc-title">Proposta comercial</h1>' +      '<p class="pc-subtitle">' + esc(subtitulo) + '</p>' +
       '<div class="pc-info">' +
         '<div><span>Destinatário</span><strong>' + esc(destinatario) + '</strong></div>' +
         '<div><span>Contato</span><strong>' + esc(PRINT_CONTACT.nome) + '</strong><em>' + esc(PRINT_CONTACT.telefone) + '</em></div>' +
@@ -3941,11 +3999,7 @@
         '<div><span class="pc-highlight-label">Valor total da proposta</span><strong class="pc-highlight-value">' + Calc.brl(totalValue) + '</strong></div>' +
         '<div class="pc-highlight-right"><strong>' + Calc.int(r.totalQty) + ' unidades · ' + Calc.int(r.items.length) + (r.items.length === 1 ? ' item' : ' itens') + '</strong><p>' + esc(containerPhrase) + '</p></div>' +
       '</div>' +
-      '<div class="pc-conditions">' +
-        '<div><span>ICMS interestadual</span><strong>' + Calc.dec(Calc.num(r.p.icmsInter), 2) + '%</strong><em>Alíquota interestadual</em></div>' +
-        '<div><span>Frete</span><strong>Não incluso</strong><em>A ser contratado pelo comprador</em></div>' +
-        '<div><span>Preços</span><strong>Sujeitos a alteração</strong><em>DM Comex</em></div>' +
-      '</div>' +
+      printSinteseCredits(r) +
       '<div class="pc-footer"><span>DM Comex · Proposta emitida em ' + fmtDate(n.data) + ' · Valores sujeitos a alteração.</span><span>Página 1</span></div>' +
       '<div class="pc-colors"><i></i><i></i><i></i></div>' +
     '</div>';
@@ -3954,6 +4008,7 @@
   function paintPrint(r) {
     var n = state.neg;
     var model = state.printModel || 'analitico';
+    if (printEl) printEl.classList.toggle('print-sheet--sintese', model === 'sintese');
     if (model === 'sintese') printEl.innerHTML = printSintese(n, r);
     else if (model === 'resumido') printEl.innerHTML = printResumido(n, r);
     else printEl.innerHTML = printAnalitico(n, r);
